@@ -35,6 +35,7 @@
   import LyricsView from "./lib/views/LyricsView.svelte";
   import NowPlaying from "./lib/views/NowPlaying.svelte";
   import DupesView from "./lib/views/DupesView.svelte";
+  import PartyView from "./lib/views/PartyView.svelte";
   import ImportDialog from "./lib/ImportDialog.svelte";
   import StatsView from "./lib/views/StatsView.svelte";
   import SettingsView from "./lib/views/SettingsView.svelte";
@@ -67,6 +68,13 @@
       else if (route === "playlist") nav.go({ name: "playlist", id: 2 });
       else if (route === "smart") nav.go({ name: "smart", id: q.get("smart") ?? "top" });
       else if (route) nav.go({ name: route } as never);
+      if (route === "party") {
+        prefs.remote = true;
+        prefs.party = true;
+        const now = Date.now();
+        integrations.partyLog = [library.tracks[12], library.tracks[30], library.tracks[5]].map((track, i) => ({ track, at: now - i * 240000 }));
+        player.addToQueue(integrations.partyLog.map((x) => x.track));
+      }
       if (q.get("queue")) queueOpen = true;
       const tr = library.tracks;
       if (q.get("play")) player.preview(library.albums[1].tracks, 1, 74);
@@ -214,6 +222,8 @@
             {#key nav.route.id}<SmartView id={nav.route.id} />{/key}
           {:else if nav.route.name === "stats"}
             <StatsView />
+          {:else if nav.route.name === "party"}
+            <PartyView />
           {:else if nav.route.name === "dupes"}
             <DupesView />
           {:else if nav.route.name === "settings"}

@@ -12,6 +12,7 @@ export type Route =
   | { name: "stats" }
   | { name: "settings" }
   | { name: "dupes" }
+  | { name: "party" }
   | { name: "smart"; id: string };
 
 class Nav {

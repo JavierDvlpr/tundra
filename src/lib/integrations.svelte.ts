@@ -2,7 +2,7 @@
 // y los colores de la carátula. Se inicia una vez desde App.svelte.
 import { listen } from "@tauri-apps/api/event";
 import { untrack } from "svelte";
-import { api, fileUrl, type RemoteInfo } from "./api";
+import { api, fileUrl, type RemoteInfo, type Track } from "./api";
 import { accentFor, coverHsl } from "./covercolor";
 import { DEMO } from "./demo";
 import { player } from "./player.svelte";
@@ -16,6 +16,8 @@ import { stats } from "./stats.svelte";
 
 class Integrations {
   remoteInfo = $state<RemoteInfo | null>(null);
+  /** Canciones que agregaron los invitados en esta sesión (la más reciente primero). */
+  partyLog = $state.raw<{ track: Track; at: number }[]>([]);
   remoteError = $state<string | null>(null);
   discordStatus = $state<"off" | "connecting" | "on" | "error">("off");
   discordError = $state<string | null>(null);
@@ -192,6 +194,7 @@ class Integrations {
     else if ((c === "queue" || c === "guest-queue") && v != null) {
       const tr = library.tracks.find((x) => x.id === v);
       if (!tr) return;
+      if (c === "guest-queue") this.partyLog = [{ track: tr, at: Date.now() }, ...this.partyLog].slice(0, 100);
       if (player.current) {
         player.addToQueue([tr]);
         player.flash(t(c === "guest-queue" ? "party.guestAdded" : "party.added", { title: tr.title }));

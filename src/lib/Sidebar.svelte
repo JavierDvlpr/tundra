@@ -13,12 +13,15 @@
     { label: "nav.songs", icon: "songs", route: { name: "songs" } },
     { label: "nav.albums", icon: "album", route: { name: "albums" } },
     { label: "nav.artists", icon: "artist", route: { name: "artists" } },
+    { label: "nav.favorites", icon: "heart", route: { name: "smart", id: "liked" } },
     { label: "nav.stats", icon: "stats", route: { name: "stats" } },
     { label: "nav.dj", icon: "dj", route: { name: "dj" } },
+    { label: "nav.party", icon: "party", route: { name: "party" } },
   ];
   let smartOpen = $state(localStorage.getItem("tundra.smartOpen") !== "0");
 
-  const active = (r: Route) => !nav.query && nav.route.name === r.name;
+  const active = (r: Route) =>
+    !nav.query && nav.route.name === r.name && (r.name !== "smart" || (nav.route.name === "smart" && nav.route.id === r.id));
 
   async function newPlaylist() {
     const id = await api.createPlaylist(t("playlist.defaultName", { n: library.playlists.length + 1 }));
@@ -63,7 +66,7 @@
       <span class="chev" class:open={smartOpen}><Icon name="right" size={14} /></span>
     </button>
     {#if smartOpen}
-      {#each SMART as sl (sl.id)}
+      {#each SMART.filter((x) => x.id !== "liked") as sl (sl.id)}
         <button
           class="item pl smart"
           class:active={!nav.query && nav.route.name === "smart" && nav.route.id === sl.id}
