@@ -1,0 +1,543 @@
+import { t as tr } from "../i18n.svelte";
+import { api, fileUrl, type Track } from "../api";
+import { DEMO, demoBuffer } from "../demo";
+import { audioCtx, claimOutput, dbToGain, onOutputClaimed } from "../audio/context";
+import { makeEq3, setDb, type Eq3 } from "../audio/eq";
+import type { AnalyzeOut } from "./analyze.worker";
+import AnalyzeWorker from "./analyze.worker?worker";
+
+export type Band = "high" | "mid" | "low";
+export interface Waves {
+  rate: number;
+  low: Uint8Array;
+  mid: Uint8Array;
+  high: Uint8Array;
+}
+interface Loop {
+  start: number;
+  end: number;
+  beats: number;
+}
+
+const KILL_DB = -45;
+const CUES_KEY = (id: number) => `tundra.cues.${id}`;
+
+function analyze(data: Float32Array, sr: number): Promise<AnalyzeOut> {
+  return new Promise((resolve, reject) => {
+    const w = new AnalyzeWorker();
+    w.onmessage = (e: MessageEvent<AnalyzeOut>) => {
+      resolve(e.data);
+      w.terminate();
+    };
+    w.onerror = (e) => {
+      reject(e);
+      w.terminate();
+    };
+    w.postMessage({ data, sr }, [data.buffer]);
+  });
+}
+
+function monoMix(buf: AudioBuffer): Float32Array {
+  const out = new Float32Array(buf.length);
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < d.length; i++) out[i] += d[i] / buf.numberOfChannels;
+  }
+  return out;
+}
+
+export class Deck {
+  readonly id: "A" | "B";
+
+  track = $state.raw<Track | null>(null);
+  loading = $state(false);
+  error = $state<string | null>(null);
+  waves = $state.raw<Waves | null>(null);
+  duration = $state(0);
+  bpm = $state<number | null>(null);
+  grid = $state(0);
+
+  playing = $state(false);
+  position = $state(0);
+  pitch = $state(0); // %
+  range = $state(8); // ±%
+  private nudge = 0;
+  cue = $state(0);
+  hot = $state<(number | null)[]>([null, null, null, null]);
+  loop = $state<Loop | null>(null);
+
+  // Mezclador
+  trim = $state(0); // dB
+  eq = $state<Record<Band, number>>({ high: 0, mid: 0, low: 0 }); // dB
+  kill = $state<Record<Band, boolean>>({ high: false, mid: false, low: false });
+  filter = $state(0); // -1 (pasa bajos) … 0 … 1 (pasa altos)
+  echo = $state(0); // 0…1
+  fader = $state(1); // 0…1
+
+  private buffer: AudioBuffer | null = null;
+  private source: AudioBufferSourceNode | null = null;
+  private anchorCtx = 0;
+  private anchorPos = 0;
+  private nodes!: {
+    trim: GainNode;
+    eq: Eq3;
+    filter: BiquadFilterNode;
+    delay: DelayNode;
+    feedback: GainNode;
+    wet: GainNode;
+    fader: GainNode;
+    xfade: GainNode;
+    meter: AnalyserNode;
+  };
+
+  constructor(id: "A" | "B") {
+    this.id = id;
+  }
+
+  /** Crea la cadena: fuente → trim → EQ → filtro → (eco) → fader → crossfader → master. */
+  connect(bus: AudioNode) {
+    const ctx = audioCtx();
+    const trim = ctx.createGain();
+    const eq = makeEq3(ctx, { low: 150, mid: 1000, high: 4000 });
+    const filter = ctx.createBiquadFilter();
+    filter.type = "allpass";
+    filter.Q.value = 1.2;
+    const delay = ctx.createDelay(4);
+    const feedback = ctx.createGain();
+    feedback.gain.value = 0.45;
+    const wet = ctx.createGain();
+    wet.gain.value = 0;
+    const fader = ctx.createGain();
+    const xfade = ctx.createGain();
+    const meter = ctx.createAnalyser();
+    meter.fftSize = 1024;
+
+    trim.connect(eq.input);
+    eq.output.connect(filter);
+    filter.connect(fader);
+    filter.connect(delay);
+    delay.connect(feedback).connect(delay);
+    delay.connect(wet).connect(fader);
+    fader.connect(meter);
+    fader.connect(xfade).connect(bus);
+
+    this.nodes = { trim, eq, filter, delay, feedback, wet, fader, xfade, meter };
+    this.applyAll();
+  }
+
+  get meter() {
+    return this.nodes?.meter;
+  }
+  get rate() {
+    return 1 + this.pitch / 100 + this.nudge;
+  }
+  get beatLen() {
+    return this.bpm ? 60 / this.bpm : 0.5;
+  }
+  /** BPM efectivo con el pitch aplicado. */
+  get liveBpm() {
+    return this.bpm ? this.bpm * (1 + this.pitch / 100) : null;
+  }
+
+  // ---------- Carga ----------
+
+  async load(t: Track) {
+    this.stop();
+    this.track = t;
+    this.loading = true;
+    this.error = null;
+    this.waves = null;
+    this.buffer = null;
+    this.position = 0;
+    this.loop = null;
+    this.bpm = t.bpm;
+    this.grid = t.beatOffset ?? 0;
+    this.duration = t.duration;
+    try {
+      const ctx = audioCtx();
+      let buf: AudioBuffer;
+      if (DEMO) {
+        buf = demoBuffer(ctx, t.bpm ?? 120);
+      } else {
+        const bytes = await (await fetch(fileUrl(t.path))).arrayBuffer();
+        if (this.track !== t) return;
+        buf = await ctx.decodeAudioData(bytes);
+      }
+      if (this.track !== t) return;
+      this.buffer = buf;
+      this.duration = buf.duration;
+      const r = await analyze(monoMix(buf), buf.sampleRate);
+      if (this.track !== t) return;
+      this.waves = { rate: r.rate, low: r.low, mid: r.mid, high: r.high };
+      if (r.bpm) {
+        this.bpm = r.bpm;
+        this.grid = r.offset;
+        if (r.bpm !== t.bpm || r.offset !== t.beatOffset) {
+          api.setBpm(t.id, r.bpm, r.offset).catch(() => {});
+          t.bpm = r.bpm;
+          t.beatOffset = r.offset;
+        }
+      }
+      this.restoreCues();
+      this.position = this.cue;
+      this.applyEcho();
+    } catch (e) {
+      this.error = tr("dj.loadError", { e: String(e) });
+    } finally {
+      if (this.track === t) this.loading = false;
+    }
+  }
+
+  private restoreCues() {
+    const saved = this.track ? localStorage.getItem(CUES_KEY(this.track.id)) : null;
+    const d = saved ? JSON.parse(saved) : null;
+    this.cue = d?.cue ?? this.grid;
+    this.hot = d?.hot ?? [null, null, null, null];
+  }
+
+  private saveCues() {
+    if (!this.track) return;
+    localStorage.setItem(CUES_KEY(this.track.id), JSON.stringify({ cue: this.cue, hot: this.hot }));
+  }
+
+  // ---------- Transporte ----------
+
+  now(): number {
+    if (!this.playing || !this.source) return this.position;
+    let p = this.anchorPos + (audioCtx().currentTime - this.anchorCtx) * this.rate;
+    const l = this.loop;
+    if (l && p >= l.end) p = l.start + ((p - l.start) % (l.end - l.start));
+    return Math.min(p, this.duration);
+  }
+
+  tick() {
+    if (this.playing) this.position = this.now();
+  }
+
+  private startSource(at: number) {
+    const ctx = audioCtx();
+    const src = ctx.createBufferSource();
+    src.buffer = this.buffer;
+    src.playbackRate.value = this.rate;
+    if (this.loop) {
+      src.loop = true;
+      src.loopStart = this.loop.start;
+      src.loopEnd = this.loop.end;
+    }
+    src.connect(this.nodes.trim);
+    src.onended = () => {
+      if (this.source !== src) return;
+      this.source = null;
+      this.playing = false;
+      this.position = this.duration;
+    };
+    src.start(0, Math.max(0, Math.min(at, this.duration - 0.001)));
+    this.source = src;
+    this.anchorCtx = ctx.currentTime;
+    this.anchorPos = at;
+  }
+
+  private stopSource() {
+    const s = this.source;
+    if (!s) return;
+    this.source = null;
+    s.onended = null;
+    try {
+      s.stop();
+    } catch {
+      /* ya detenida */
+    }
+    s.disconnect();
+  }
+
+  private reanchor() {
+    if (!this.playing || !this.source) return;
+    this.anchorPos = this.now();
+    this.anchorCtx = audioCtx().currentTime;
+  }
+
+  play() {
+    if (!this.buffer || this.playing) return;
+    if (this.position >= this.duration - 0.05) this.position = 0;
+    claimOutput("dj");
+    this.startSource(this.position);
+    this.playing = true;
+  }
+
+  pause() {
+    if (!this.playing) return;
+    this.position = this.now();
+    this.stopSource();
+    this.playing = false;
+  }
+
+  stop() {
+    this.pause();
+  }
+
+  toggle() {
+    this.playing ? this.pause() : this.play();
+  }
+
+  seek(t: number) {
+    t = Math.max(0, Math.min(t, this.duration));
+    if (this.loop && (t < this.loop.start || t >= this.loop.end)) this.exitLoop();
+    this.position = t;
+    if (this.playing) {
+      this.stopSource();
+      this.startSource(t);
+    }
+  }
+
+  setPitch(p: number) {
+    this.reanchor();
+    this.pitch = Math.max(-this.range, Math.min(this.range, Math.round(p * 100) / 100));
+    this.source?.playbackRate.setValueAtTime(this.rate, audioCtx().currentTime);
+    this.applyEcho();
+  }
+
+  setRange(r: number) {
+    this.range = r;
+    if (Math.abs(this.pitch) > r) this.setPitch(this.pitch);
+  }
+
+  /** Empujón de tempo mientras se mantiene apretado (para cuadrar a oído). */
+  setNudge(n: number) {
+    this.reanchor();
+    this.nudge = n;
+    this.source?.playbackRate.setValueAtTime(this.rate, audioCtx().currentTime);
+  }
+
+  /** Beat de la grilla más cercano hacia atrás. */
+  private snapBack(t: number) {
+    if (!this.bpm) return t;
+    const k = Math.floor((t - this.grid) / this.beatLen + 1e-6);
+    return Math.max(0, this.grid + k * this.beatLen);
+  }
+
+  private snapNearest(t: number) {
+    if (!this.bpm) return t;
+    const k = Math.round((t - this.grid) / this.beatLen);
+    return Math.max(0, this.grid + k * this.beatLen);
+  }
+
+  /** CUE: en pausa marca el punto; sonando, vuelve al punto y pausa. */
+  cuePress() {
+    if (!this.buffer) return;
+    if (this.playing) {
+      this.pause();
+      this.seek(this.cue);
+    } else {
+      this.cue = this.snapNearest(this.position);
+      this.position = this.cue;
+      this.saveCues();
+    }
+  }
+
+  hotCue(i: number) {
+    if (!this.buffer) return;
+    const h = this.hot[i];
+    if (h == null) {
+      const next = [...this.hot];
+      next[i] = this.snapNearest(this.now());
+      this.hot = next;
+      this.saveCues();
+    } else {
+      this.seek(h);
+      if (!this.playing) this.play();
+    }
+  }
+
+  clearHotCue(i: number) {
+    const next = [...this.hot];
+    next[i] = null;
+    this.hot = next;
+    this.saveCues();
+  }
+
+  autoLoop(beats: number) {
+    if (!this.buffer) return;
+    if (this.loop?.beats === beats) return this.exitLoop();
+    this.reanchor();
+    const pos = this.now();
+    const start = this.loop ? this.loop.start : this.snapBack(pos);
+    const end = start + beats * this.beatLen;
+    if (end > this.duration) return;
+    this.loop = { start, end, beats };
+    if (this.source) {
+      this.source.loopStart = start;
+      this.source.loopEnd = end;
+      this.source.loop = true;
+      // Si ya pasamos el final del nuevo loop (loop más corto), volver al inicio.
+      if (pos >= end) this.seek(start);
+    }
+  }
+
+  exitLoop() {
+    if (!this.loop) return;
+    this.reanchor();
+    if (this.source) this.source.loop = false;
+    this.loop = null;
+  }
+
+  /** Iguala el tempo al otro deck y alinea los beats. */
+  syncTo(other: Deck) {
+    if (!this.bpm || !other.bpm) return;
+    const target = other.bpm * (1 + other.pitch / 100);
+    let p = (target / this.bpm - 1) * 100;
+    if (Math.abs(p) > this.range) this.range = Math.abs(p) > 16 ? 50 : 16;
+    this.setPitch(p);
+    if (other.playing && this.buffer) {
+      const otherPhase = ((((other.now() - other.grid) / other.beatLen) % 1) + 1) % 1;
+      const pos = this.now();
+      const k = Math.round((pos - this.grid) / this.beatLen - otherPhase);
+      this.seek(this.grid + (k + otherPhase) * this.beatLen);
+    }
+  }
+
+  // ---------- Mezclador ----------
+
+  setTrim(db: number) {
+    this.trim = db;
+    this.nodes.trim.gain.setTargetAtTime(dbToGain(db), audioCtx().currentTime, 0.015);
+  }
+
+  setEq(b: Band, db: number) {
+    this.eq[b] = db;
+    this.applyEq(b);
+  }
+
+  toggleKill(b: Band) {
+    this.kill[b] = !this.kill[b];
+    this.applyEq(b);
+  }
+
+  private applyEq(b: Band) {
+    const node = b === "low" ? this.nodes.eq.low : b === "mid" ? this.nodes.eq.mid : this.nodes.eq.high;
+    setDb(node, this.kill[b] ? KILL_DB : this.eq[b] <= -25.5 ? KILL_DB : this.eq[b]);
+  }
+
+  setFilter(v: number) {
+    this.filter = v;
+    const f = this.nodes.filter;
+    const t = audioCtx().currentTime;
+    const a = Math.abs(v);
+    if (a < 0.03) {
+      f.type = "allpass";
+      f.frequency.setTargetAtTime(1000, t, 0.01);
+    } else if (v < 0) {
+      f.type = "lowpass";
+      f.frequency.setTargetAtTime(20000 * Math.pow(120 / 20000, a), t, 0.02);
+    } else {
+      f.type = "highpass";
+      f.frequency.setTargetAtTime(25 * Math.pow(9000 / 25, a), t, 0.02);
+    }
+  }
+
+  setEcho(v: number) {
+    this.echo = v;
+    this.nodes.wet.gain.setTargetAtTime(v * 0.8, audioCtx().currentTime, 0.03);
+  }
+
+  /** Eco a 3/4 de beat, siguiendo el tempo. */
+  private applyEcho() {
+    if (!this.nodes) return;
+    const time = Math.min(3.9, (this.beatLen * 0.75) / this.rate);
+    this.nodes.delay.delayTime.setTargetAtTime(time, audioCtx().currentTime, 0.05);
+  }
+
+  setFader(v: number) {
+    this.fader = v;
+    this.nodes.fader.gain.setTargetAtTime(v * v, audioCtx().currentTime, 0.01);
+  }
+
+  setXfadeGain(g: number) {
+    this.nodes.xfade.gain.setTargetAtTime(g, audioCtx().currentTime, 0.01);
+  }
+
+  private applyAll() {
+    this.setTrim(this.trim);
+    (["high", "mid", "low"] as Band[]).forEach((b) => this.applyEq(b));
+    this.setFilter(this.filter);
+    this.setEcho(this.echo);
+    this.setFader(this.fader);
+    this.applyEcho();
+  }
+}
+
+class Mixer {
+  a = new Deck("A");
+  b = new Deck("B");
+  crossfader = $state(0); // -1 = solo A, 1 = solo B
+  master = $state(0.9);
+  private masterGain: GainNode | null = null;
+  masterMeter: AnalyserNode | null = null;
+  private raf = 0;
+  private views = 0;
+
+  constructor() {
+    onOutputClaimed("dj", () => {
+      this.a.pause();
+      this.b.pause();
+    });
+  }
+
+  ensure() {
+    if (this.masterGain) return;
+    const ctx = audioCtx();
+    const bus = ctx.createGain();
+    const master = ctx.createGain();
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -1;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.1;
+    const meter = ctx.createAnalyser();
+    meter.fftSize = 1024;
+    bus.connect(master).connect(limiter).connect(meter);
+    limiter.connect(ctx.destination);
+    this.masterGain = master;
+    this.masterMeter = meter;
+    this.a.connect(bus);
+    this.b.connect(bus);
+    this.setMaster(this.master);
+    this.setCrossfader(this.crossfader);
+  }
+
+  other(d: Deck) {
+    return d === this.a ? this.b : this.a;
+  }
+
+  setCrossfader(x: number) {
+    this.crossfader = Math.abs(x) < 0.03 ? 0 : x;
+    const t = ((this.crossfader + 1) / 2) * (Math.PI / 2); // curva de potencia constante
+    this.a.setXfadeGain(Math.cos(t));
+    this.b.setXfadeGain(Math.sin(t));
+  }
+
+  setMaster(v: number) {
+    this.master = v;
+    this.masterGain?.gain.setTargetAtTime(v * v, audioCtx().currentTime, 0.01);
+  }
+
+  /** La vista DJ llama a esto al montarse: actualiza posiciones cada cuadro. */
+  attach() {
+    this.ensure();
+    this.views++;
+    if (this.views === 1) {
+      const loop = () => {
+        this.a.tick();
+        this.b.tick();
+        this.raf = requestAnimationFrame(loop);
+      };
+      this.raf = requestAnimationFrame(loop);
+    }
+    return () => {
+      this.views--;
+      if (this.views === 0) cancelAnimationFrame(this.raf);
+    };
+  }
+}
+
+export const mixer = new Mixer();

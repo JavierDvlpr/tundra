@@ -1,0 +1,172 @@
+/* Tundra — paleta fría (teclado AULA F75 Max): blanco, gris frío, azul pizarra, navy carbón. */
+:root {
+  --bg: #e7ebef;
+  --surface: #f7f9fa;
+  --surface-2: #ffffff;
+  --hover: rgba(35, 38, 45, 0.055);
+  --active: rgba(35, 38, 45, 0.09);
+  --text: #23262d;
+  --text-2: #5b6874;
+  --muted: #8e9daa;
+  --accent: #6f8394;
+  --accent-strong: #4c5f70;
+  --line: #dde3e8;
+  --play-bg: #23262d;
+  --play-fg: #f7f9fa;
+  --shadow: 0 8px 28px rgba(35, 38, 45, 0.14);
+  --radius: 10px;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+input {
+  font: inherit;
+  color: inherit;
+}
+
+h1,
+h2,
+h3 {
+  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 10px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+*:hover::-webkit-scrollbar-thumb {
+  background-color: var(--line);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Piezas compartidas */
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--text-2);
+  transition: color 0.15s, background 0.15s;
+}
+.icon-btn:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.icon-btn.on {
+  color: var(--accent-strong);
+}
+.icon-btn:disabled {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.play-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--play-bg);
+  color: var(--play-fg);
+  transition: transform 0.12s;
+}
+.play-btn:hover {
+  transform: scale(1.05);
+}
+.play-btn:active {
+  transform: scale(0.97);
+}
+
+.pill {
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 13px;
+}
+.pill:hover {
+  border-color: var(--muted);
+}
+
+.link {
+  cursor: pointer;
+}
+.link:hover {
+  text-decoration: underline;
+}
+
+.cover {
+  background: linear-gradient(135deg, var(--line), var(--surface-2));
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.view {
+  padding: 8px 28px 40px;
+}
+.view-title {
+  font-size: 28px;
+  font-weight: 700;
+  margin: 16px 0 20px;
+}
+.section-title {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 28px 0 14px;
+}
+.empty {
+  color: var(--text-2);
+  padding: 48px 0;
+  text-align: center;
+}
