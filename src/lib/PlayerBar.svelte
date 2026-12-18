@@ -9,6 +9,8 @@
   import Slider from "./Slider.svelte";
   import EqPopover from "./EqPopover.svelte";
   import { ui } from "./ui.svelte";
+  import Heart from "./Heart.svelte";
+  import SleepButton from "./SleepButton.svelte";
   import { enterMini } from "./miniwindow";
 
   let { queueOpen = $bindable(false) }: { queueOpen?: boolean } = $props();
@@ -22,13 +24,15 @@
 <footer class="bar">
   <div class="now">
     {#if t}
-      <button onclick={() => nav.go({ name: "album", key: albumKey(t) })} aria-label={tr("player.goAlbum")}>
+      <button class="cover-btn" onclick={() => (ui.nowPlaying = true)} aria-label={tr("np.open")} title={tr("np.open")}>
         <Cover src={t.cover} size={56} radius={6} />
+        <span class="up"><Icon name="expand" size={14} /></span>
       </button>
       <div class="txt">
         <span class="title link" role="link" tabindex="-1" onclick={() => nav.go({ name: "album", key: albumKey(t) })} onkeydown={() => {}}>{t.title}</span>
         <span class="artist link" role="link" tabindex="-1" onclick={() => nav.go({ name: "artist", artist: t.albumArtist })} onkeydown={() => {}}>{t.artist}</span>
       </div>
+      <Heart id={t.id} size={18} />
     {/if}
   </div>
 
@@ -68,6 +72,7 @@
   </div>
 
   <div class="right">
+    <SleepButton />
     <button class="icon-btn" class:on={ui.lyrics} onclick={() => (ui.lyrics = !ui.lyrics)} disabled={!t} title={tr("player.lyrics")}>
       <Icon name="lyrics" size={18} />
     </button>
@@ -98,6 +103,27 @@
     align-items: center;
     padding: 0 16px;
     gap: 16px;
+  }
+  .cover-btn {
+    position: relative;
+    flex: none;
+  }
+  .cover-btn .up {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: rgba(0, 0, 0, 0.6);
+    color: #fff;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .cover-btn:hover .up {
+    opacity: 1;
   }
   .now {
     display: flex;

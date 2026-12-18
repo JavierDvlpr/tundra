@@ -26,10 +26,16 @@
   import { mixer } from "./lib/dj/engine.svelte";
   import { ui } from "./lib/ui.svelte";
   import { stats } from "./lib/stats.svelte";
+  import { likes } from "./lib/likes.svelte";
+  import { lastfm } from "./lib/lastfm.svelte";
+  import { updates } from "./lib/updates.svelte";
   import { integrations } from "./lib/integrations.svelte";
   import { enterMini, exitMini } from "./lib/miniwindow";
   import MiniPlayer from "./lib/MiniPlayer.svelte";
   import LyricsView from "./lib/views/LyricsView.svelte";
+  import NowPlaying from "./lib/views/NowPlaying.svelte";
+  import DupesView from "./lib/views/DupesView.svelte";
+  import ImportDialog from "./lib/ImportDialog.svelte";
   import StatsView from "./lib/views/StatsView.svelte";
   import SettingsView from "./lib/views/SettingsView.svelte";
   import SmartView from "./lib/views/SmartView.svelte";
@@ -49,6 +55,9 @@
     }
     await library.init();
     stats.load();
+    likes.load();
+    lastfm.start();
+    updates.start();
     integrations.start();
     if (DEMO) {
       const q = new URLSearchParams(location.search);
@@ -71,6 +80,11 @@
         ui.mini = true;
       }
       if (q.get("edit")) ui.editing = library.albums[2].tracks;
+      if (q.get("import")) ui.importing = true;
+      if (q.get("np")) {
+        player.preview(library.albums[1].tracks, 0, 96);
+        ui.nowPlaying = true;
+      }
       if (q.get("dyn")) prefs.dynamicColors = true;
       if (q.get("decks")) {
         await Promise.all([mixer.a.load(tr[6]), mixer.b.load(tr[40])]);
@@ -105,8 +119,9 @@
       return;
     }
     if (nav.route.name === "dj" && !nav.query) return; // el modo DJ tiene sus propios atajos
-    if (ui.editing || ui.coverFor) return;
-    const typing = (e.target as HTMLElement)?.tagName === "INPUT";
+    if (ui.editing || ui.coverFor || ui.nowPlaying || ui.importing) return;
+    const el = e.target as HTMLElement | null;
+    const typing = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
     if (e.ctrlKey && e.key.toLowerCase() === "f") {
       e.preventDefault();
       search?.focus();
@@ -121,6 +136,8 @@
     } else if (e.ctrlKey && e.key.toLowerCase() === "l") {
       e.preventDefault();
       ui.lyrics = !ui.lyrics;
+    } else if (!e.ctrlKey && !e.altKey && e.key.toLowerCase() === "f" && player.current) {
+      ui.nowPlaying = true;
     } else if (e.ctrlKey && e.key.toLowerCase() === "m") {
       e.preventDefault();
       enterMini();
@@ -197,6 +214,8 @@
             {#key nav.route.id}<SmartView id={nav.route.id} />{/key}
           {:else if nav.route.name === "stats"}
             <StatsView />
+          {:else if nav.route.name === "dupes"}
+            <DupesView />
           {:else if nav.route.name === "settings"}
             <SettingsView />
           {/if}
@@ -207,6 +226,8 @@
     <PlayerBar bind:queueOpen />
   </div>
   <ContextMenu />
+  {#if ui.nowPlaying}<NowPlaying />{/if}
+  {#if ui.importing}<ImportDialog />{/if}
   {#if ui.editing}{#key ui.editing}<TagEditor tracks={ui.editing} />{/key}{/if}
   {#if ui.coverFor}{#key ui.coverFor}<CoverSearch tracks={ui.coverFor} />{/key}{/if}
   {#if player.toast}<div class="toast">{player.toast}</div>{/if}

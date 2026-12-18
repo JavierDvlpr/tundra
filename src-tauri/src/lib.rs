@@ -5,7 +5,10 @@ mod net;
 mod rec;
 mod remote;
 mod scan;
+mod lastfm;
 mod tags;
+mod update;
+mod tray;
 mod watch;
 
 use std::path::PathBuf;
@@ -105,6 +108,18 @@ fn set_replay_gain(db: State<Db>, id: i64, gain: f64) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn get_likes(db: State<Db>) -> Result<Vec<i64>, String> {
+    let conn = db.0.lock().map_err(err)?;
+    db::likes(&conn).map_err(err)
+}
+
+#[tauri::command]
+fn set_like(db: State<Db>, id: i64, liked: bool) -> Result<(), String> {
+    let conn = db.0.lock().map_err(err)?;
+    db::set_like(&conn, id, liked).map_err(err)
+}
+
+#[tauri::command]
 fn record_play(db: State<Db>, id: i64, secs: f64) -> Result<(), String> {
     let conn = db.0.lock().map_err(err)?;
     db::record_play(&conn, id, secs).map_err(err)
@@ -123,6 +138,44 @@ fn set_key(db: State<Db>, id: i64, key: String) -> Result<(), String> {
 }
 
 // ---------- Letras ----------
+
+#[tauri::command]
+fn lyrics_offset(db: State<Db>, id: i64) -> Result<i64, String> {
+    let conn = db.0.lock().map_err(err)?;
+    Ok(db::lyrics_offset(&conn, id))
+}
+
+#[tauri::command]
+fn set_lyrics_offset(db: State<Db>, id: i64, ms: i64) -> Result<(), String> {
+    let conn = db.0.lock().map_err(err)?;
+    db::set_lyrics_offset(&conn, id, ms).map_err(err)
+}
+
+/// Guarda una letra pegada o sincronizada a mano. Si tiene tiempos, también la
+/// deja como .lrc junto a la canción (así la encuentran otros reproductores).
+#[tauri::command]
+fn save_lyrics(db: State<Db>, id: i64, text: String) -> Result<db::Lyrics, String> {
+    let text = text.replace("\r\n", "\n").trim().to_string();
+    let synced = text.lines().any(|l| {
+        let l = l.trim_start();
+        l.starts_with('[') && l[1..].chars().next().is_some_and(|c| c.is_ascii_digit()) && l.contains(':')
+    });
+    let l = db::Lyrics {
+        synced: synced.then(|| text.clone()),
+        plain: (!synced && !text.is_empty()).then(|| text.clone()),
+        source: "manual".into(),
+    };
+    let conn = db.0.lock().map_err(err)?;
+    db::set_lyrics(&conn, id, &l).map_err(err)?;
+    db::set_lyrics_offset(&conn, id, 0).map_err(err)?;
+    if synced {
+        if let Ok(t) = db::track(&conn, id) {
+            let lrc = std::path::Path::new(&t.path).with_extension("lrc");
+            let _ = std::fs::write(lrc, format!("{text}\n"));
+        }
+    }
+    Ok(l)
+}
 
 #[tauri::command]
 async fn get_lyrics(app: AppHandle, id: i64, online: bool, refresh: bool) -> Result<Option<db::Lyrics>, String> {
@@ -218,6 +271,33 @@ fn save_file(request: Request<'_>) -> Result<(), String> {
     std::fs::write(path, data).map_err(err)
 }
 
+/// Lee un archivo de texto (playlists para importar).
+#[tauri::command]
+fn read_text(path: String) -> Result<String, String> {
+    let bytes = std::fs::read(&path).map_err(err)?;
+    // UTF-16 con BOM (algunos .m3u de Windows) o UTF-8.
+    if bytes.starts_with(&[0xFF, 0xFE]) {
+        let u: Vec<u16> = bytes[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        return Ok(String::from_utf16_lossy(&u));
+    }
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Muestra el archivo seleccionado en el Explorador de Windows.
+#[tauri::command]
+fn reveal_file(path: String) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer").arg(format!("/select,{path}")).spawn().map_err(err)?;
+    }
+    #[cfg(not(windows))]
+    {
+        let dir = std::path::Path::new(&path).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+        std::process::Command::new("xdg-open").arg(dir).spawn().map_err(err)?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn rec_start(rec: State<rec::Recorder>, path: String, sample_rate: u32, channels: u16) -> Result<(), String> {
     rec.start(&path, sample_rate, channels)
@@ -249,6 +329,16 @@ fn remote_stop(remote: State<remote::Remote>) {
 #[tauri::command]
 fn remote_update(remote: State<remote::Remote>, state: String, cover: Option<String>) {
     remote.update(state, cover);
+}
+
+#[tauri::command]
+fn remote_party(remote: State<remote::Remote>, on: bool) {
+    remote.set_party(on);
+}
+
+#[tauri::command]
+fn remote_catalog(remote: State<remote::Remote>, json: String) {
+    remote.set_catalog(json);
 }
 
 // ---------- Discord ----------
@@ -322,6 +412,142 @@ fn remove_from_playlist(db: State<Db>, id: i64, index: i64) -> Result<(), String
     db::remove_from_playlist(&mut conn, id, index).map_err(err)
 }
 
+#[tauri::command]
+fn tray_update(app: AppHandle, tooltip: String, labels: Vec<String>) -> Result<(), String> {
+    tray::update(&app, &tooltip, &labels).map_err(err)
+}
+
+#[tauri::command]
+fn set_close_to_tray(state: State<tray::CloseToTray>, on: bool) {
+    state.set(on);
+}
+
+// ---------- Last.fm ----------
+
+fn open_url(url: &str) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("URL no permitida".into());
+    }
+    #[cfg(windows)]
+    std::process::Command::new("explorer").arg(url).spawn().map_err(err)?;
+    #[cfg(not(windows))]
+    std::process::Command::new("xdg-open").arg(url).spawn().map_err(err)?;
+    Ok(())
+}
+
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    open_url(&url)
+}
+
+fn with_db<T>(app: &AppHandle, f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
+    let db = app.state::<Db>();
+    let conn = db.0.lock().map_err(err)?;
+    f(&conn)
+}
+
+#[tauri::command]
+fn lastfm_status(db: State<Db>) -> Result<lastfm::Status, String> {
+    let conn = db.0.lock().map_err(err)?;
+    Ok(lastfm::status(&conn))
+}
+
+#[tauri::command]
+fn lastfm_set_keys(db: State<Db>, key: String, secret: String) -> Result<(), String> {
+    let conn = db.0.lock().map_err(err)?;
+    db::set_setting(&conn, "lastfm_key", key.trim()).map_err(err)?;
+    db::set_setting(&conn, "lastfm_secret", secret.trim()).map_err(err)?;
+    db::set_setting(&conn, "lastfm_sk", "").map_err(err)?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn lastfm_auth_start(app: AppHandle) -> Result<String, String> {
+    blocking(move || {
+        let c = with_db(&app, |c| lastfm::creds(c).ok_or_else(|| "Falta la clave de API".to_string()))?;
+        let (token, url) = lastfm::auth_start(&c)?;
+        open_url(&url)?;
+        Ok(token)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn lastfm_auth_finish(app: AppHandle, token: String) -> Result<String, String> {
+    blocking(move || {
+        let c = with_db(&app, |c| lastfm::creds(c).ok_or_else(|| "Falta la clave de API".to_string()))?;
+        let (sk, user) = lastfm::auth_finish(&c, &token)?;
+        with_db(&app, |conn| {
+            db::set_setting(conn, "lastfm_sk", &sk).map_err(err)?;
+            db::set_setting(conn, "lastfm_user", &user).map_err(err)
+        })?;
+        Ok(user)
+    })
+    .await
+}
+
+#[tauri::command]
+fn lastfm_logout(db: State<Db>) -> Result<(), String> {
+    let conn = db.0.lock().map_err(err)?;
+    db::set_setting(&conn, "lastfm_sk", "").map_err(err)?;
+    db::set_setting(&conn, "lastfm_user", "").map_err(err)
+}
+
+#[tauri::command]
+async fn lastfm_now_playing(app: AppHandle, artist: String, title: String, album: String, duration: i64) -> Result<(), String> {
+    blocking(move || {
+        let Some(c) = with_db(&app, |c| Ok(lastfm::creds(c)))?.filter(|c| c.sk.is_some()) else { return Ok(()) };
+        lastfm::now_playing(&c, &lastfm::Scrobble { artist, title, album, duration, ts: 0 })
+    })
+    .await
+}
+
+/// Guarda la escucha y envía todo lo pendiente. Si no hay internet, queda en cola.
+#[tauri::command]
+async fn lastfm_scrobble(app: AppHandle, artist: String, title: String, album: String, duration: i64, ts: i64) -> Result<(), String> {
+    blocking(move || {
+        let creds = with_db(&app, |c| {
+            let creds = lastfm::creds(c).filter(|c| c.sk.is_some());
+            if creds.is_some() {
+                lastfm::enqueue(c, &lastfm::Scrobble { artist, title, album, duration, ts }).map_err(err)?;
+            }
+            Ok(creds)
+        })?;
+        let Some(c) = creds else { return Ok(()) };
+        loop {
+            let batch = with_db(&app, |conn| lastfm::pending(conn).map_err(err))?;
+            if batch.is_empty() {
+                return Ok(());
+            }
+            lastfm::send_pending(&c, &batch)?;
+            let ids: Vec<i64> = batch.iter().map(|(id, _)| *id).collect();
+            with_db(&app, |conn| lastfm::remove(conn, &ids).map_err(err))?;
+        }
+    })
+    .await
+}
+
+// ---------- Actualizaciones ----------
+
+#[tauri::command]
+async fn check_update(app: AppHandle, repo: String) -> Result<Option<update::UpdateInfo>, String> {
+    let current = app.package_info().version.to_string();
+    blocking(move || update::check(&repo, &current)).await
+}
+
+#[tauri::command]
+async fn install_update(app: AppHandle, url: String) -> Result<(), String> {
+    let path = blocking(move || update::download(&url)).await?;
+    std::process::Command::new(&path).spawn().map_err(err)?;
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+fn app_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -336,6 +562,10 @@ pub fn run() {
             app.manage(remote::Remote::default());
             app.manage(discord::Discord::default());
             app.manage(rec::Recorder::default());
+            app.manage(tray::CloseToTray::default());
+            if let Err(e) = tray::create(handle) {
+                eprintln!("bandeja: {e}");
+            }
             if let Some(dir) = db::get_setting(&conn, "music_dir") {
                 allow_dir(handle, &dir);
                 let _ = watch::start(handle, &handle.state::<watch::FolderWatch>(), &dir);
@@ -344,8 +574,17 @@ pub fn run() {
                 allow_dir(handle, &covers.to_string_lossy());
             }
 
+            lastfm::migrate(&conn)?;
             app.manage(Db(Mutex::new(conn)));
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" && window.app_handle().state::<tray::CloseToTray>().get() {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_settings,
@@ -355,6 +594,8 @@ pub fn run() {
             set_bpm,
             set_key,
             set_replay_gain,
+            get_likes,
+            set_like,
             record_play,
             get_plays,
             get_lyrics,
@@ -362,16 +603,36 @@ pub fn run() {
             search_covers,
             set_cover,
             save_file,
+            read_text,
+            lyrics_offset,
+            set_lyrics_offset,
+            save_lyrics,
+            open_link,
+            lastfm_status,
+            lastfm_set_keys,
+            lastfm_auth_start,
+            lastfm_auth_finish,
+            lastfm_logout,
+            lastfm_now_playing,
+            lastfm_scrobble,
+            check_update,
+            install_update,
+            app_version,
+            reveal_file,
             rec_start,
             rec_append,
             rec_stop,
             remote_start,
             remote_stop,
             remote_update,
+            remote_party,
+            remote_catalog,
             discord_connect,
             discord_disconnect,
             discord_update,
             discord_clear,
+            tray_update,
+            set_close_to_tray,
             list_playlists,
             create_playlist,
             rename_playlist,

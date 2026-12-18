@@ -12,6 +12,8 @@ import { makeEq3, setDb, type Eq3 } from "./audio/eq";
 export interface QueueItem {
   uid: number;
   track: Track;
+  /** Agregada sola por "Sigue sonando". */
+  auto?: boolean;
 }
 
 type Repeat = "off" | "all" | "one";
@@ -88,6 +90,8 @@ class Player {
   eq = $state<Record<EqBand, number>>({ bass: 0, mid: 0, treble: 0 });
   private eqNodes: Eq3 | null = null;
   private gain: GainNode | null = null;
+  /** Para el visualizador de la pantalla "Ahora suena". */
+  analyser: AnalyserNode | null = null;
 
   current = $derived(this.queue[this.index]?.track ?? null);
   upNext = $derived(this.queue.slice(this.index + 1));
@@ -149,6 +153,10 @@ class Player {
     // Con Web Audio el navegador ignora audio.volume: el volumen va en este nodo.
     this.gain = ctx.createGain();
     this.eqNodes.output.connect(this.gain).connect(ctx.destination);
+    this.analyser = ctx.createAnalyser();
+    this.analyser.fftSize = 2048;
+    this.analyser.smoothingTimeConstant = 0.8;
+    this.gain.connect(this.analyser);
     this.applyEq();
     this.applyVolume();
     this.applyLevel(this.cur, this.current);
@@ -206,6 +214,23 @@ class Player {
     if (!p) return;
     this.eq = { ...p };
     this.applyEq();
+  }
+
+  /** Detenerse al terminar la canción actual (temporizador para dormir). */
+  stopAtEnd = $state(false);
+  /** Si está definido, se llama cuando la cola se acaba para seguir con canciones parecidas. */
+  extend: ((seeds: Track[], inQueue: Set<number>) => Track[]) | null = null;
+
+  /** Agrega canciones de "Sigue sonando" al final de la cola. Devuelve si agregó algo. */
+  private extendQueue(): boolean {
+    if (!this.extend || this.repeat !== "off") return false;
+    const seeds = this.queue.slice(Math.max(0, this.index - 4), this.index + 1).map((x) => x.track);
+    const picks = this.extend(seeds, new Set(this.queue.slice(-60).map((x) => x.track.id)));
+    if (!picks.length) return false;
+    const items = picks.map((tr) => ({ ...wrap(tr), auto: true }));
+    this.queue = [...this.queue, ...items];
+    this.original.push(...items);
+    return true;
   }
 
   pause() {
@@ -289,9 +314,10 @@ class Player {
     if (delta > 0 && delta < 2 && !a.paused) this.listened += delta;
     this.lastTime = now;
     this.time = now;
-    if (this.fading || this.repeat === "one") return;
+    if (this.fading || this.repeat === "one" || this.stopAtEnd) return;
     const left = (a.duration || this.duration) - now;
-    const ni = this.nextIndex();
+    let ni = this.nextIndex();
+    if (ni == null && isFinite(left) && left < prefs.crossfade + 20 && this.extendQueue()) ni = this.nextIndex();
     if (ni == null || !isFinite(left)) return;
     const cf = prefs.crossfade;
     // Cargar la siguiente canción con tiempo, para que entre sin pausa.
@@ -343,6 +369,7 @@ class Player {
     this.listened = 0;
     if (!tr || DEMO) return;
     if (secs >= 30 || (tr.duration > 0 && secs >= tr.duration * 0.5)) stats.add(tr.id, Math.round(secs));
+    window.dispatchEvent(new CustomEvent("tundra:listened", { detail: { track: tr, secs } }));
   }
 
   /** Reemplaza la cola con `tracks` y empieza en `start`. */
@@ -439,13 +466,21 @@ class Player {
   }
 
   private onEnded() {
+    if (this.stopAtEnd) {
+      this.stopAtEnd = false;
+      this.finishListen();
+      this.playing = false;
+      window.dispatchEvent(new CustomEvent("tundra:stopped"));
+      return;
+    }
     if (this.repeat === "one") {
       this.finishListen();
       this.seek(0);
       this.cur.audio.play().catch(() => {});
       return;
     }
-    const ni = this.nextIndex();
+    let ni = this.nextIndex();
+    if (ni == null && this.extendQueue()) ni = this.nextIndex();
     if (ni == null) {
       this.finishListen();
       this.playing = false;

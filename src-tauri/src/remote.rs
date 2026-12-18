@@ -1,5 +1,9 @@
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
@@ -12,6 +16,8 @@ pub const PORT: u16 = 8642;
 struct Shared {
     state_json: String,
     cover: Option<String>,
+    /** Lista de canciones (JSON) para buscar desde el celular. */
+    catalog: String,
 }
 
 /// Control remoto: un servidor web chico en la red local, protegido con un código.
@@ -20,12 +26,17 @@ pub struct Remote {
     server: Mutex<Option<Arc<Server>>>,
     shared: Arc<Mutex<Shared>>,
     token: Mutex<String>,
+    guest: Mutex<String>,
+    /** Modo fiesta: los invitados pueden buscar y agregar canciones a la cola. */
+    party: Arc<AtomicBool>,
 }
 
 #[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct RemoteInfo {
     pub url: String,
     pub token: String,
+    pub guest_url: String,
 }
 
 #[derive(Serialize, Clone)]
@@ -51,16 +62,23 @@ impl Remote {
         let ip = local_ip_address::local_ip().map_err(|e| e.to_string())?;
         if self.server.lock().map_err(|e| e.to_string())?.is_none() {
             let token = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
+            let guest = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
             *self.token.lock().map_err(|e| e.to_string())? = token.clone();
+            *self.guest.lock().map_err(|e| e.to_string())? = guest.clone();
+            let party = self.party.clone();
             let server = Arc::new(Server::http(("0.0.0.0", PORT)).map_err(|e| e.to_string())?);
             *self.server.lock().map_err(|e| e.to_string())? = Some(server.clone());
             let shared = self.shared.clone();
             let app = app.clone();
             thread::spawn(move || {
+                // Cada invitado puede agregar una canción cada pocos segundos.
+                let mut last_add: HashMap<IpAddr, Instant> = HashMap::new();
                 for req in server.incoming_requests() {
                     let url = req.url().to_string();
                     let path = url.split('?').next().unwrap_or("/").to_string();
-                    if query(&url, "t").as_deref() != Some(token.as_str()) {
+                    let owner = query(&url, "t").as_deref() == Some(token.as_str());
+                    let is_guest = !owner && party.load(Ordering::Relaxed) && query(&url, "g").as_deref() == Some(guest.as_str());
+                    if !owner && !is_guest {
                         let _ = req.respond(Response::from_string("Tundra: abre el enlace que aparece en la app / open the link shown in the app").with_status_code(403));
                         continue;
                     }
@@ -82,12 +100,37 @@ impl Remote {
                                 None => Response::empty(404).boxed(),
                             }
                         }
+                        (Method::Get, "/catalog") => {
+                            let s = shared.lock().map(|s| s.catalog.clone()).unwrap_or_default();
+                            Response::from_string(if s.is_empty() { "[]".into() } else { s })
+                                .with_header(header("Content-Type", "application/json"))
+                                .boxed()
+                        }
                         (Method::Post, "/cmd") => {
-                            if let Some(c) = query(&url, "c") {
-                                let v = query(&url, "v").and_then(|v| v.parse().ok());
+                            let c = query(&url, "c").unwrap_or_default();
+                            let v: Option<f64> = query(&url, "v").and_then(|v| v.parse().ok());
+                            if owner {
                                 let _ = app.emit("remote-command", Command { c, v });
+                                Response::empty(204).boxed()
+                            } else if c == "queue" {
+                                let ip = req.remote_addr().map(|a| a.ip());
+                                let now = Instant::now();
+                                let wait = ip
+                                    .and_then(|ip| last_add.get(&ip))
+                                    .map(|t| Duration::from_secs(8).saturating_sub(now - *t))
+                                    .unwrap_or_default();
+                                if wait.is_zero() {
+                                    if let Some(ip) = ip {
+                                        last_add.insert(ip, now);
+                                    }
+                                    let _ = app.emit("remote-command", Command { c: "guest-queue".into(), v });
+                                    Response::empty(204).boxed()
+                                } else {
+                                    Response::from_string(wait.as_secs().max(1).to_string()).with_status_code(429).boxed()
+                                }
+                            } else {
+                                Response::empty(403).boxed()
                             }
-                            Response::empty(204).boxed()
                         }
                         _ => Response::empty(404).boxed(),
                     };
@@ -96,7 +139,12 @@ impl Remote {
             });
         }
         let token = self.token.lock().map_err(|e| e.to_string())?.clone();
-        Ok(RemoteInfo { url: format!("http://{ip}:{PORT}/?t={token}"), token })
+        let guest = self.guest.lock().map_err(|e| e.to_string())?.clone();
+        Ok(RemoteInfo {
+            url: format!("http://{ip}:{PORT}/?t={token}"),
+            guest_url: format!("http://{ip}:{PORT}/?g={guest}"),
+            token,
+        })
     }
 
     pub fn stop(&self) {
@@ -104,6 +152,16 @@ impl Remote {
             if let Some(server) = s.take() {
                 server.unblock();
             }
+        }
+    }
+
+    pub fn set_party(&self, on: bool) {
+        self.party.store(on, Ordering::Relaxed);
+    }
+
+    pub fn set_catalog(&self, json: String) {
+        if let Ok(mut s) = self.shared.lock() {
+            s.catalog = json;
         }
     }
 

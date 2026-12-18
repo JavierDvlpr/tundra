@@ -6,6 +6,19 @@
   import DetailHeader from "../DetailHeader.svelte";
   import Icon from "../Icon.svelte";
   import TrackList from "../TrackList.svelte";
+  import { save } from "@tauri-apps/plugin-dialog";
+  import { toM3U } from "../importers";
+  import { player } from "../player.svelte";
+  import { DEMO } from "../demo";
+
+  async function exportM3U() {
+    if (!playlist || DEMO) return;
+    const safe = playlist.name.replace(/[<>:"/\\|?*]+/g, "_");
+    const path = await save({ defaultPath: `${safe}.m3u8`, filters: [{ name: "M3U", extensions: ["m3u8", "m3u"] }] });
+    if (!path) return;
+    await api.saveFile(path, new TextEncoder().encode(toM3U(playlist.name, tracks)));
+    player.flash(t("playlist.exported"));
+  }
 
   let { id }: { id: number } = $props();
   let ids = $state<number[]>([]);
@@ -79,6 +92,7 @@
           <button class="pill danger" onclick={remove}>{t("playlist.delete")}</button>
           <button class="pill" onclick={() => (confirmDelete = false)}>{t("playlist.cancel")}</button>
         {:else}
+          <button class="icon-btn lg" onclick={exportM3U} disabled={!tracks.length} title={t("playlist.export")}><Icon name="exportf" size={20} /></button>
           <button class="icon-btn lg" onclick={() => (confirmDelete = true)} title={t("playlist.deleteTitle")}><Icon name="trash" size={20} /></button>
         {/if}
       {/snippet}

@@ -6,6 +6,7 @@ export interface SmartCtx {
   tracks: Track[];
   counts: Map<number, number>;
   lastPlayed: Map<number, number>;
+  likes: number[];
 }
 
 export interface SmartList {
@@ -20,6 +21,16 @@ const DAY = 86400;
 const now = () => Date.now() / 1000;
 
 export const SMART: SmartList[] = [
+  {
+    id: "liked",
+    name: "smart.liked",
+    desc: "smart.likedDesc",
+    colors: ["#ff4e7a", "#8a2be2"],
+    build: ({ tracks, likes }) => {
+      const byId = new Map(tracks.map((t) => [t.id, t]));
+      return likes.map((id) => byId.get(id)).filter((t): t is Track => !!t);
+    },
+  },
   {
     id: "top",
     name: "smart.top",
@@ -76,7 +87,10 @@ export const SMART: SmartList[] = [
   },
 ];
 
-export function smartCover(colors: [string, string]): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${colors[0]}"/><stop offset="1" stop-color="${colors[1]}"/></linearGradient></defs><rect width="300" height="300" fill="url(#g)"/><path d="M150 70l16 43 43 16-43 16-16 43-16-43-43-16 43-16z" fill="#fff" opacity=".92"/><path d="M215 175l7 19 19 7-19 7-7 19-7-19-19-7 19-7z" fill="#fff" opacity=".8"/></svg>`;
+const HEART = `<path d="M150 232s-72-44-89-88c-12-31 6-64 40-64 20 0 34 11 49 28 15-17 29-28 49-28 34 0 52 33 40 64-17 44-89 88-89 88z" fill="#fff" opacity=".94"/>`;
+const SPARKS = `<path d="M150 70l16 43 43 16-43 16-16 43-16-43-43-16 43-16z" fill="#fff" opacity=".92"/><path d="M215 175l7 19 19 7-19 7-7 19-7-19-19-7 19-7z" fill="#fff" opacity=".8"/>`;
+
+export function smartCover(colors: [string, string], id = ""): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${colors[0]}"/><stop offset="1" stop-color="${colors[1]}"/></linearGradient></defs><rect width="300" height="300" fill="url(#g)"/>${id === "liked" ? HEART : SPARKS}</svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }

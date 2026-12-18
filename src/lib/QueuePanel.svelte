@@ -28,7 +28,7 @@
         {@const i = player.index + 1 + k}
         <div class="item" role="button" tabindex="-1" ondblclick={() => player.jumpTo(i)} oncontextmenu={(e) => menu.open(e, [item.track])}>
           <Cover src={item.track.cover} size={44} radius={4} />
-          <div class="txt"><span class="t">{item.track.title}</span><span class="a">{item.track.artist}</span></div>
+          <div class="txt"><span class="t">{item.track.title}</span><span class="a">{#if item.auto}<span class="auto" title={t("radio.badge")}><Icon name="sparkle" size={11} /></span>{/if}{item.track.artist}</span></div>
           <button class="icon-btn rm" onclick={() => player.removeAt(i)} aria-label={t("queue.remove")}><Icon name="x" size={16} /></button>
         </div>
       {/each}
@@ -39,6 +39,12 @@
 </aside>
 
 <style>
+  .auto {
+    display: inline-flex;
+    vertical-align: -1px;
+    margin-right: 4px;
+    color: var(--accent);
+  }
   .panel {
     width: 320px;
     background: var(--surface);

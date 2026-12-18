@@ -4,6 +4,10 @@ import type { Track } from "./api";
 class Ui {
   lyrics = $state(false);
   mini = $state(false);
+  /** Pantalla completa "Ahora suena". */
+  nowPlaying = $state(false);
+  /** Ventana para importar playlists. */
+  importing = $state(false);
   /** Canciones en el editor de información (una o un álbum entero). */
   editing = $state.raw<Track[] | null>(null);
   /** Canciones a las que se les está buscando carátula. */

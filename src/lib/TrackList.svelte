@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Heart from "./Heart.svelte";
   import { t as tr } from "./i18n.svelte";
   import { fmtTime, type Track } from "./api";
   import { albumKey } from "./library.svelte";
@@ -72,17 +73,17 @@
       {#if showAlbum}
         <span class="album"><span class="link" role="link" tabindex="-1" onclick={(e) => { e.stopPropagation(); nav.go({ name: "album", key: albumKey(t) }); }} onkeydown={() => {}}>{t.album}</span></span>
       {/if}
-      <span class="dur">{fmtTime(t.duration)}</span>
+      <span class="dur"><Heart id={t.id} size={16} always={false} /><span class="time">{fmtTime(t.duration)}</span></span>
     </div>
   {/each}
 </div>
 
 <style>
   .list {
-    --cols: 44px minmax(200px, 5fr) minmax(140px, 3fr) 72px;
+    --cols: 44px minmax(200px, 5fr) minmax(140px, 3fr) 100px;
   }
   .list.no-album {
-    --cols: 44px 1fr 72px;
+    --cols: 44px 1fr 100px;
   }
   .row {
     display: grid;
@@ -172,6 +173,12 @@
     font-size: 13px;
     display: flex;
     justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+  }
+  .time {
+    min-width: 34px;
+    text-align: right;
   }
   .eq {
     display: inline-flex;

@@ -33,7 +33,7 @@ export interface Play {
 export interface Lyrics {
   synced: string | null;
   plain: string | null;
-  source: "lrc" | "tag" | "lrclib" | "instrumental";
+  source: "lrc" | "tag" | "lrclib" | "instrumental" | "manual";
 }
 
 export interface TagEdit {
@@ -54,9 +54,24 @@ export interface CoverHit {
   year: string | null;
 }
 
+export interface LastfmStatus {
+  hasKey: boolean;
+  user: string | null;
+  pending: number;
+}
+
+export interface UpdateInfo {
+  version: string;
+  notes: string;
+  page: string;
+  installer: string | null;
+}
+
 export interface RemoteInfo {
   url: string;
   token: string;
+  /** Enlace para invitados (modo fiesta). */
+  guestUrl: string;
 }
 
 export interface Playlist {
@@ -95,6 +110,28 @@ export const api = {
   setKey: (id: number, key: string) => invoke<void>("set_key", { id, key }),
   setReplayGain: (id: number, gain: number) => invoke<void>("set_replay_gain", { id, gain }),
   recordPlay: (id: number, secs: number) => invoke<void>("record_play", { id, secs }),
+  trayUpdate: (tooltip: string, labels: string[]) => invoke<void>("tray_update", { tooltip, labels }),
+  setCloseToTray: (on: boolean) => invoke<void>("set_close_to_tray", { on }),
+  openLink: (url: string) => invoke<void>("open_link", { url }),
+  lastfmStatus: () => invoke<LastfmStatus>("lastfm_status"),
+  lastfmSetKeys: (key: string, secret: string) => invoke<void>("lastfm_set_keys", { key, secret }),
+  lastfmAuthStart: () => invoke<string>("lastfm_auth_start"),
+  lastfmAuthFinish: (token: string) => invoke<string>("lastfm_auth_finish", { token }),
+  lastfmLogout: () => invoke<void>("lastfm_logout"),
+  lastfmNowPlaying: (artist: string, title: string, album: string, duration: number) =>
+    invoke<void>("lastfm_now_playing", { artist, title, album, duration }),
+  lastfmScrobble: (artist: string, title: string, album: string, duration: number, ts: number) =>
+    invoke<void>("lastfm_scrobble", { artist, title, album, duration, ts }),
+  checkUpdate: (repo: string) => invoke<UpdateInfo | null>("check_update", { repo }),
+  installUpdate: (url: string) => invoke<void>("install_update", { url }),
+  appVersion: () => invoke<string>("app_version"),
+  lyricsOffset: (id: number) => invoke<number>("lyrics_offset", { id }),
+  setLyricsOffset: (id: number, ms: number) => invoke<void>("set_lyrics_offset", { id, ms }),
+  saveLyrics: (id: number, text: string) => invoke<Lyrics>("save_lyrics", { id, text }),
+  readText: (path: string) => invoke<string>("read_text", { path }),
+  revealFile: (path: string) => invoke<void>("reveal_file", { path }),
+  likes: () => invoke<number[]>("get_likes"),
+  setLike: (id: number, liked: boolean) => invoke<void>("set_like", { id, liked }),
   plays: (since = 0) => invoke<Play[]>("get_plays", { since }),
   lyrics: (id: number, online: boolean, refresh = false) =>
     invoke<Lyrics | null>("get_lyrics", { id, online, refresh }),
@@ -110,6 +147,8 @@ export const api = {
   recStop: () => invoke<number>("rec_stop"),
   remoteStart: () => invoke<RemoteInfo>("remote_start"),
   remoteStop: () => invoke<void>("remote_stop"),
+  remoteParty: (on: boolean) => invoke<void>("remote_party", { on }),
+  remoteCatalog: (json: string) => invoke<void>("remote_catalog", { json }),
   remoteUpdate: (state: string, cover: string | null) => invoke<void>("remote_update", { state, cover }),
   discordConnect: (appId: string) => invoke<void>("discord_connect", { appId }),
   discordDisconnect: () => invoke<void>("discord_disconnect"),

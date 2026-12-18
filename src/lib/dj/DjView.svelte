@@ -16,6 +16,7 @@
   import { library } from "../library.svelte";
   import { player } from "../player.svelte";
   import { DEMO } from "../demo";
+  import { autodj } from "./autodj.svelte";
 
   let midiOpen = $state(false);
   let cueOpen = $state(false);
@@ -81,6 +82,15 @@
     <h1><Icon name="dj" size={20} /> {t("dj.title")}</h1>
     <span class="keys">{t("dj.keys")}</span>
     <div class="tools">
+      {#if autodj.on}
+        <span class="adj-next">
+          {#if autodj.phase === "mix"}{t("autodj.mixing")}{:else if autodj.upcoming}{t("autodj.next")} <b>{autodj.upcoming.title}</b>{/if}
+        </span>
+        <button class="tool" onclick={() => autodj.mixNow()} disabled={autodj.phase === "mix"} title={t("autodj.nowTitle")}>{t("autodj.now")}</button>
+      {/if}
+      <button class="tool" class:on={autodj.on} onclick={() => autodj.toggle()} title={t("autodj.title")}>
+        <Icon name="sparkle" size={15} /> Auto-DJ
+      </button>
       <button class="tool rec" class:on={mixer.recording} onclick={toggleRec} disabled={!mixer.canRecord && !DEMO} title={t("dj.recTitle")}>
         <Icon name={mixer.recording ? "stop" : "record"} size={15} />
         {mixer.recording ? fmtTime(mixer.recSecs) : t("dj.rec")}
@@ -136,6 +146,18 @@
 {#if midiOpen}<MidiPanel onclose={() => (midiOpen = false)} />{/if}
 
 <style>
+  .adj-next {
+    font-size: 12px;
+    color: var(--text-2);
+    max-width: 240px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .adj-next b {
+    color: var(--text);
+    font-weight: 600;
+  }
   .dj {
     height: 100%;
     display: grid;

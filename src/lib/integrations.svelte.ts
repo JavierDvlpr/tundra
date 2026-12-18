@@ -8,6 +8,11 @@ import { DEMO } from "./demo";
 import { player } from "./player.svelte";
 import { prefs } from "./prefs.svelte";
 import { themes } from "./themes.svelte";
+import { t } from "./i18n.svelte";
+import { similar } from "./radio";
+import { library } from "./library.svelte";
+import { likes } from "./likes.svelte";
+import { stats } from "./stats.svelte";
 
 class Integrations {
   remoteInfo = $state<RemoteInfo | null>(null);
@@ -24,7 +29,15 @@ class Integrations {
       this.coverColors();
       this.discord();
       this.remote();
+      this.tray();
+      this.party();
     });
+    // "Sigue sonando"
+    player.extend = (seeds, inQueue) => {
+      if (!prefs.autoplay) return [];
+      const recent = new Set([...inQueue, ...stats.plays.slice(-40).map((p) => p.trackId)]);
+      return similar(seeds, library.tracks, recent, 5, new Set(likes.ids));
+    };
   }
 
   // ---------- Colores de la carátula ----------
@@ -116,9 +129,7 @@ class Integrations {
         .remoteStart()
         .then(async (info) => {
           this.remoteInfo = info;
-          if (!DEMO && !this.unlisten) {
-            this.unlisten = await listen<{ c: string; v: number | null }>("remote-command", (e) => this.command(e.payload.c, e.payload.v));
-          }
+          this.pushCatalog();
           clearInterval(this.pushTimer);
           this.pushTimer = window.setInterval(() => this.push(), 1000);
           this.push();
@@ -130,12 +141,46 @@ class Integrations {
     });
   }
 
+  /** La lista de canciones para buscar desde el celular. */
+  private pushCatalog() {
+    const c = library.tracks.map((x) => ({ i: x.id, t: x.title, a: x.artist, al: x.album }));
+    api.remoteCatalog(JSON.stringify(c)).catch(() => {});
+  }
+
+  private party() {
+    $effect(() => {
+      const on = prefs.party && prefs.remote && !!this.remoteInfo;
+      untrack(() => api.remoteParty(on).catch(() => {}));
+    });
+    $effect(() => {
+      void library.tracks;
+      if (untrack(() => this.remoteInfo)) untrack(() => this.pushCatalog());
+    });
+  }
+
   private stopRemote() {
     clearInterval(this.pushTimer);
-    this.unlisten?.();
-    this.unlisten = null;
     if (this.remoteInfo) api.remoteStop().catch(() => {});
     this.remoteInfo = null;
+  }
+
+  // ---------- Bandeja de Windows ----------
+
+  private tray() {
+    if (!DEMO && !this.unlisten) {
+      // Los mismos comandos llegan del celular y del menú de la bandeja.
+      listen<{ c: string; v: number | null }>("remote-command", (e) => this.command(e.payload.c, e.payload.v)).then((u) => (this.unlisten = u));
+    }
+    $effect(() => {
+      const on = prefs.closeToTray;
+      untrack(() => api.setCloseToTray(on).catch(() => {}));
+    });
+    $effect(() => {
+      const tr = player.current;
+      const tip = tr ? `${tr.title} — ${tr.artist}`.slice(0, 120) : "Tundra";
+      const labels = [t("tray.toggle"), t("tray.next"), t("tray.prev"), t("tray.show"), t("tray.quit")];
+      untrack(() => api.trayUpdate(tip, labels).catch(() => {}));
+    });
   }
 
   private command(c: string, v: number | null) {
@@ -144,6 +189,14 @@ class Integrations {
     else if (c === "prev") player.prev();
     else if (c === "seek" && v != null) player.seek(v);
     else if (c === "volume" && v != null) player.setVolume(v);
+    else if ((c === "queue" || c === "guest-queue") && v != null) {
+      const tr = library.tracks.find((x) => x.id === v);
+      if (!tr) return;
+      if (player.current) {
+        player.addToQueue([tr]);
+        player.flash(t(c === "guest-queue" ? "party.guestAdded" : "party.added", { title: tr.title }));
+      } else player.playList([tr]);
+    }
   }
 
   private push() {

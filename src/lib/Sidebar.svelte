@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ui } from "./ui.svelte";
   import { t, type Key } from "./i18n.svelte";
   import { api } from "./api";
   import { library } from "./library.svelte";
@@ -43,7 +44,10 @@
 
   <div class="pl-head">
     <span>{t("nav.playlists")}</span>
-    <button class="icon-btn" onclick={newPlaylist} title={t("nav.newPlaylist")}><Icon name="plus" size={18} /></button>
+    <span class="pl-btns">
+      <button class="icon-btn" onclick={() => (ui.importing = true)} title={t("import.title")}><Icon name="import" size={17} /></button>
+      <button class="icon-btn" onclick={newPlaylist} title={t("nav.newPlaylist")}><Icon name="plus" size={18} /></button>
+    </span>
   </div>
   <div class="pl-list">
     <button
@@ -100,6 +104,10 @@
 </nav>
 
 <style>
+  .pl-btns {
+    display: flex;
+    gap: 2px;
+  }
   .smart-head {
     display: flex;
     align-items: center;

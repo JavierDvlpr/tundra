@@ -14,6 +14,11 @@ interface PrefsData {
   discord: boolean;
   discordAppId: string;
   remote: boolean;
+  closeToTray: boolean;
+  /** Al acabarse la cola, seguir con canciones parecidas. */
+  autoplay: boolean;
+  /** Modo fiesta: invitados agregan canciones desde su celular. */
+  party: boolean;
 }
 
 const DEFAULTS: PrefsData = {
@@ -24,6 +29,9 @@ const DEFAULTS: PrefsData = {
   discord: false,
   discordAppId: "",
   remote: false,
+  closeToTray: true,
+  autoplay: true,
+  party: false,
 };
 
 function load(): PrefsData {
@@ -51,6 +59,12 @@ class Prefs {
   set discordAppId(v: string) { this.d.discordAppId = v.trim(); this.save(); }
   get remote() { return this.d.remote; }
   set remote(v: boolean) { this.d.remote = v; this.save(); }
+  get party() { return this.d.party; }
+  set party(v: boolean) { this.d.party = v; this.save(); }
+  get autoplay() { return this.d.autoplay; }
+  set autoplay(v: boolean) { this.d.autoplay = v; this.save(); }
+  get closeToTray() { return this.d.closeToTray; }
+  set closeToTray(v: boolean) { this.d.closeToTray = v; this.save(); }
 
   private save() {
     localStorage.setItem(STORE, JSON.stringify(this.d));

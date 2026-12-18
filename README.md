@@ -26,7 +26,11 @@
 - Watches the folder: songs you add, change or delete show up on their own
 - Edit tags (title, artist, album, year, genre…) for one song or a whole album; changes are written into the files
 - Find missing cover art on MusicBrainz / Cover Art Archive, or pick an image from your PC
-- Smart lists that build themselves: most played, recently played, added this month, forgotten favorites, never played, high energy and chill
+- **Like ♥** any song, with a "Liked songs" list
+- Import Spotify playlists (Exportify CSV or the JSON from your Spotify data download) and M3U files: Tundra finds which of those songs you have
+- Export any playlist as M3U
+- Find duplicate songs (same title, artist and length) and see which copy is worth keeping
+- Smart lists that build themselves: liked songs, most played, recently played, added this month, forgotten favorites, never played, high energy and chill
 
 **Playback**
 - Queue with *play next* and *add to queue*, shuffle and repeat (all / one)
@@ -37,7 +41,12 @@
 - Crossfade (0–12 s) or gapless playback between songs
 - Volume normalization: uses ReplayGain tags, or measures loudness itself the first time a song plays
 - Synced lyrics in a karaoke-style view: from `.lrc` files, embedded tags or [LRCLIB](https://lrclib.net)
+- Fix out-of-sync lyrics with −/+, paste missing lyrics, or sync them yourself by tapping each line as it plays
+- **Keep playing**: when the queue ends, continues with similar songs (artist, genre, era, BPM and key)
+- Full-screen **Now playing** view with a cover-colored backdrop and a visualizer
 - Mini player that stays on top of other windows
+- System tray icon: close the window and the music keeps going
+- Sleep timer: 15–90 minutes, end of song or end of album, with a fade-out
 
 **DJ mode**
 - Two decks with colored 3-band waveforms (lows, mids and highs)
@@ -47,6 +56,7 @@
 - Key detection in Camelot notation, with matching keys highlighted in the track list
 - Keylock: change tempo without changing pitch
 - Headphone cue (PFL) on a second audio output, with a cue/mix blend
+- **Auto-DJ**: mixes on its own, picking the next song by BPM and key, on the beat with a bass swap
 - Record your mix to a WAV file
 - MIDI controllers with *MIDI learn*: press "Assign" and move a knob
 - A built-in step-by-step guide for first-time DJs
@@ -54,6 +64,9 @@
 **Stats and extras**
 - Your own "Wrapped": minutes listened, top songs, artists and albums, streaks and listening hours, with a shareable image
 - Control Tundra from your phone's browser on the same Wi-Fi (scan a QR code, nothing to install)
+- **Party mode**: friends scan a second QR code and add songs to the queue from their phones (no pausing or skipping)
+- Last.fm scrobbling, queued while offline (bring your own Last.fm API key)
+- One-click updates from GitHub Releases
 - Discord Rich Presence: show what you're listening to (bring your own Discord application ID)
 
 **Look and feel**
@@ -95,6 +108,8 @@ Get the installer for your system from the [Releases](../../releases) page.
 | Player | `Ctrl + ← / →` | Previous / next song |
 | Player | `Ctrl + F` | Search |
 | Player | `Ctrl + L` | Lyrics |
+| Player | `F` | Now playing view (`F` again: full screen, `Esc`: close) |
+| Lyrics, while syncing | `Space` / `Backspace` | Mark the line / undo |
 | Player | `Ctrl + M` / `Esc` | Mini player / back to full window |
 | Player | `Alt + ← / →`, mouse back/forward | Navigate back / forward |
 | DJ mode | `Z` / `X` | Play / cue deck A |

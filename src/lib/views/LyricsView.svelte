@@ -8,6 +8,7 @@
   import { backdropFor, coverHsl } from "../covercolor";
   import Cover from "../Cover.svelte";
   import Icon from "../Icon.svelte";
+  import { DEMO } from "../demo";
 
   interface Line {
     time: number;
@@ -37,7 +38,16 @@
     return out.sort((a, b) => a.time - b.time);
   }
 
-  const lines = $derived(lyrics?.synced ? parseLrc(lyrics.synced) : []);
+  /** Desfase guardado para esta canción, en segundos (positivo = letra más tarde). */
+  let offset = $state(0);
+  /** "edit" = pegando/editando texto; "tap" = sincronizando tocando cada línea. */
+  let mode = $state<"view" | "edit" | "tap">("view");
+  let draft = $state("");
+  let saving = $state(false);
+  let tapLines = $state<string[]>([]);
+  let taps = $state<number[]>([]);
+
+  const lines = $derived(lyrics?.synced ? parseLrc(lyrics.synced).map((l) => ({ ...l, time: l.time + offset })) : []);
   const plain = $derived(lyrics?.plain ?? null);
   const activeIdx = $derived.by(() => {
     const now = player.time + 0.25;
@@ -64,8 +74,11 @@
   }
 
   $effect(() => {
-    void track?.id;
+    const id = track?.id;
     lyrics = null;
+    offset = 0;
+    mode = "view";
+    if (id != null && !DEMO) api.lyricsOffset(id).then((ms) => player.current?.id === id && (offset = ms / 1000)).catch(() => {});
     fetchLyrics();
     box?.scrollTo({ top: 0 });
   });
@@ -84,10 +97,104 @@
     el?.scrollIntoView({ block: "center", behavior: "smooth" });
   });
 
+  let offsetTimer = 0;
+  function nudge(d: number) {
+    offset = Math.round((offset + d) * 10) / 10;
+    const id = track?.id;
+    clearTimeout(offsetTimer);
+    if (id != null && !DEMO) offsetTimer = window.setTimeout(() => api.setLyricsOffset(id, Math.round(offset * 1000)).catch(() => {}), 400);
+  }
+
+  /** Texto de la letra sin tiempos, para editarla o sincronizarla. */
+  function plainText(): string {
+    if (lyrics?.synced) return parseLrc(lyrics.synced).map((l) => l.text).join("\n");
+    return lyrics?.plain ?? "";
+  }
+
+  function startEdit() {
+    draft = lyrics?.synced ?? lyrics?.plain ?? "";
+    mode = "edit";
+  }
+
+  function searchWeb() {
+    const tr = track;
+    if (!tr) return;
+    const q = encodeURIComponent(`${tr.artist} ${tr.title} ${t("lyrics.searchWord")}`);
+    api.openLink(`https://www.google.com/search?q=${q}`).catch(() => {});
+  }
+
+  async function save(text: string) {
+    const tr = track;
+    if (!tr) return;
+    saving = true;
+    try {
+      lyrics = DEMO ? { synced: /^\s*\[\d+:/m.test(text) ? text : null, plain: /^\s*\[\d+:/m.test(text) ? null : text, source: "manual" } : await api.saveLyrics(tr.id, text);
+      offset = 0;
+      mode = "view";
+      player.flash(t("lyrics.saved"));
+    } catch (e) {
+      player.flash(String(e));
+    } finally {
+      saving = false;
+    }
+  }
+
+  /** Modo tocar: suena la canción y marcas cuándo empieza cada línea. */
+  function startTap(from?: string) {
+    const src = (from ?? plainText()).replace(/\[[^\]]*\]/g, "");
+    tapLines = src.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (!tapLines.length) return;
+    taps = [];
+    mode = "tap";
+    player.seek(0);
+    if (!player.playing) player.toggle();
+  }
+
+  function tap() {
+    if (taps.length >= tapLines.length) return;
+    taps = [...taps, Math.max(0, player.time - 0.15)];
+    if (taps.length === tapLines.length) finishTap();
+  }
+
+  function undoTap() {
+    if (!taps.length) return;
+    const back = taps[taps.length - 1];
+    taps = taps.slice(0, -1);
+    player.seek(Math.max(0, back - 3));
+  }
+
+  const stamp = (s: number) => {
+    const m = Math.floor(s / 60);
+    const sec = s - m * 60;
+    return `[${String(m).padStart(2, "0")}:${sec.toFixed(2).padStart(5, "0")}]`;
+  };
+
+  function finishTap() {
+    save(tapLines.map((l, i) => `${stamp(taps[i])}${l}`).join("\n"));
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (mode !== "tap") return;
+    if (e.code === "Space" || e.key === "Enter" || e.key === "ArrowDown") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      tap();
+    } else if (e.key === "Backspace" || e.key === "ArrowUp") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      undoTap();
+    } else if (e.key === "Escape") {
+      e.stopImmediatePropagation();
+      mode = "view";
+    }
+  }
+
   const sourceLabel = $derived(
-    lyrics?.source === "lrclib" ? t("lyrics.fromLrclib") : lyrics?.source === "lrc" ? t("lyrics.fromFile") : lyrics?.source === "tag" ? t("lyrics.fromTag") : "",
+    lyrics?.source === "lrclib" ? t("lyrics.fromLrclib") : lyrics?.source === "lrc" ? t("lyrics.fromFile") : lyrics?.source === "tag" ? t("lyrics.fromTag") : lyrics?.source === "manual" ? t("lyrics.fromManual") : "",
   );
 </script>
+
+<svelte:window onkeydowncapture={onKey} />
 
 <section class="lyrics" style="--lyr-bg: {backdropFor(hsl, themes.active.dark)}">
   <header>
@@ -100,6 +207,19 @@
     {/if}
     <div class="actions">
       {#if sourceLabel}<span class="src">{sourceLabel}</span>{/if}
+      {#if mode === "view" && lines.length}
+        <div class="offset" title={t("lyrics.offsetTitle")}>
+          <button onclick={() => nudge(-0.5)} aria-label={t("lyrics.earlier")}>−</button>
+          <span class:moved={offset !== 0} ondblclick={() => nudge(-offset)} role="button" tabindex="-1" onkeydown={() => {}}>{offset > 0 ? "+" : ""}{offset.toFixed(1)} s</span>
+          <button onclick={() => nudge(0.5)} aria-label={t("lyrics.later")}>+</button>
+        </div>
+      {/if}
+      {#if track && mode === "view"}
+        {#if lyrics?.synced || lyrics?.plain}
+          <button class="icon-btn" onclick={() => startTap()} title={t("lyrics.tapTitle")}><Icon name="clock" size={17} /></button>
+        {/if}
+        <button class="icon-btn" onclick={startEdit} title={t("lyrics.editTitle")}><Icon name="edit" size={17} /></button>
+      {/if}
       <button class="icon-btn" onclick={() => fetchLyrics(true)} title={t("lyrics.reload")} disabled={loading}>
         <Icon name="refresh" size={17} />
       </button>
@@ -112,6 +232,48 @@
   <div class="scroll" bind:this={box} onwheel={() => (userScrolled = Date.now())}>
     {#if !track}
       <p class="empty-msg">{t("lyrics.nothing")}</p>
+    {:else if mode === "edit"}
+      <div class="editor">
+        <p class="ed-help">{t("lyrics.pasteHelp")}</p>
+        <div class="ed-tools">
+          <button class="pill" onclick={searchWeb}><Icon name="search" size={15} /> {t("lyrics.searchWeb")}</button>
+          <button
+            class="pill"
+            onclick={async () => {
+              try {
+                draft = await navigator.clipboard.readText();
+              } catch {
+                /* sin permiso: que use Ctrl+V */
+              }
+            }}><Icon name="copy" size={15} /> {t("lyrics.paste")}</button
+          >
+        </div>
+        <textarea bind:value={draft} placeholder={t("lyrics.placeholder")} spellcheck="false"></textarea>
+        <div class="ed-foot">
+          <button class="pill" onclick={() => (mode = "view")}>{t("playlist.cancel")}</button>
+          {#if draft.trim() && !/^\s*\[\d+:/m.test(draft)}
+            <button class="pill" onclick={() => startTap(draft)} disabled={saving}><Icon name="clock" size={15} /> {t("lyrics.saveAndSync")}</button>
+          {/if}
+          <button class="pill primary" onclick={() => save(draft)} disabled={saving || !draft.trim()}>{t("lyrics.save")}</button>
+        </div>
+      </div>
+    {:else if mode === "tap"}
+      <div class="tap">
+        <p class="tap-help">{t("lyrics.tapHelp")}</p>
+        <div class="tap-lines">
+          {#each tapLines as l, i (i)}
+            {#if i >= taps.length - 2 && i <= taps.length + 3}
+              <p class:done={i < taps.length} class:next={i === taps.length}>{l}</p>
+            {/if}
+          {/each}
+        </div>
+        <div class="tap-foot">
+          <span class="tap-count">{taps.length} / {tapLines.length}</span>
+          <button class="pill" onclick={undoTap} disabled={!taps.length}>{t("lyrics.undo")}</button>
+          <button class="pill primary big" onclick={tap}>{t("lyrics.mark")}</button>
+          <button class="pill" onclick={() => (mode = "view")}>{t("playlist.cancel")}</button>
+        </div>
+      </div>
     {:else if loading && !lyrics}
       <p class="empty-msg">{t("lyrics.searching")}</p>
     {:else if lyrics?.source === "instrumental"}
@@ -139,6 +301,10 @@
       <div class="empty-msg">
         <p>{t("lyrics.notFound")}</p>
         <p class="hint">{prefs.lyricsOnline ? t("lyrics.hint") : t("lyrics.hintOffline")}</p>
+        <div class="ed-tools center">
+          <button class="pill" onclick={searchWeb}><Icon name="search" size={15} /> {t("lyrics.searchWeb")}</button>
+          <button class="pill primary" onclick={startEdit}><Icon name="edit" size={15} /> {t("lyrics.addOwn")}</button>
+        </div>
       </div>
     {/if}
   </div>
@@ -221,6 +387,141 @@
     font-weight: 700;
     line-height: 1.6;
     max-width: 820px;
+  }
+  .offset {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    background: rgba(0, 0, 0, 0.18);
+    border-radius: 16px;
+    padding: 2px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .offset button {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .offset button:hover {
+    background: rgba(255, 255, 255, 0.15);
+  }
+  .offset span {
+    min-width: 46px;
+    text-align: center;
+    opacity: 0.7;
+  }
+  .offset span.moved {
+    opacity: 1;
+    font-weight: 700;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 16px;
+    border-radius: 20px;
+    background: rgba(255, 255, 255, 0.14);
+    font-weight: 600;
+    font-size: 13.5px;
+  }
+  .pill:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.24);
+  }
+  .pill:disabled {
+    opacity: 0.45;
+  }
+  .pill.primary {
+    background: #fff;
+    color: #111;
+  }
+  .pill.big {
+    padding: 14px 34px;
+    font-size: 16px;
+  }
+  .editor,
+  .tap {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 10px 0 30px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .ed-help,
+  .tap-help {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+    opacity: 0.85;
+  }
+  .ed-tools {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .ed-tools.center {
+    justify-content: center;
+    margin-top: 18px;
+  }
+  textarea {
+    min-height: 46vh;
+    resize: vertical;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(0, 0, 0, 0.22);
+    color: inherit;
+    padding: 14px 16px;
+    font: 15px/1.6 inherit;
+    font-family: inherit;
+    outline: none;
+  }
+  textarea:focus {
+    border-color: rgba(255, 255, 255, 0.5);
+  }
+  .ed-foot,
+  .tap-foot {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    align-items: center;
+  }
+  .tap-foot {
+    justify-content: center;
+    margin-top: 10px;
+  }
+  .tap-count {
+    font-variant-numeric: tabular-nums;
+    opacity: 0.7;
+    margin-right: 8px;
+  }
+  .tap-lines {
+    min-height: 40vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 10px;
+  }
+  .tap-lines p {
+    margin: 0;
+    font-size: clamp(20px, 2.6vw, 32px);
+    font-weight: 800;
+    opacity: 0.35;
+    transition: all 0.2s;
+  }
+  .tap-lines p.done {
+    opacity: 0.6;
+    font-size: clamp(16px, 1.8vw, 22px);
+  }
+  .tap-lines p.next {
+    opacity: 1;
+  }
+  .tap-lines p.next::before {
+    content: "▶ ";
+    font-size: 0.6em;
+    vertical-align: 0.2em;
   }
   .empty-msg {
     font-size: 22px;

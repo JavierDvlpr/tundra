@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ui } from "./ui.svelte";
+  import { likes } from "./likes.svelte";
   import { t } from "./i18n.svelte";
   import { api } from "./api";
   import { albumKey, library } from "./library.svelte";
@@ -80,6 +81,9 @@
       <button onclick={act(() => nav.go({ name: "album", key: albumKey(one) }))}>{t("menu.goAlbum")}</button>
     {/if}
     <div class="sep"></div>
+    {#if one}
+      <button onclick={act(() => likes.toggle(one.id))}>{likes.has(one.id) ? t("likes.remove") : t("likes.add")}</button>
+    {/if}
     <button onclick={act(() => { ui.editing = m.tracks; })}>{m.tracks.length === 1 ? t("menu.editInfo") : t("menu.editInfoN", { n: m.tracks.length })}</button>
     <button onclick={act(() => { ui.coverFor = m.tracks; })}>{t("menu.changeCover")}</button>
   </div>

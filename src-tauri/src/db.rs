@@ -73,6 +73,14 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
             secs     REAL NOT NULL
          );
          CREATE INDEX IF NOT EXISTS idx_plays_ts ON plays(ts);
+         CREATE TABLE IF NOT EXISTS lyrics_offset (
+            track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+            ms       INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS likes (
+            track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+            ts       INTEGER NOT NULL
+         );
          CREATE TABLE IF NOT EXISTS lyrics (
             track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
             synced   TEXT,
@@ -314,7 +322,41 @@ pub fn set_lyrics(conn: &Connection, id: i64, l: &Lyrics) -> rusqlite::Result<()
     Ok(())
 }
 
+/// Desfase de la letra (ms). Positivo = la letra aparece más tarde.
+pub fn lyrics_offset(conn: &Connection, id: i64) -> i64 {
+    conn.query_row("SELECT ms FROM lyrics_offset WHERE track_id = ?1", [id], |r| r.get(0)).unwrap_or(0)
+}
+
+pub fn set_lyrics_offset(conn: &Connection, id: i64, ms: i64) -> rusqlite::Result<()> {
+    if ms == 0 {
+        conn.execute("DELETE FROM lyrics_offset WHERE track_id = ?1", [id])?;
+    } else {
+        conn.execute(
+            "INSERT INTO lyrics_offset (track_id, ms) VALUES (?1, ?2) ON CONFLICT(track_id) DO UPDATE SET ms = excluded.ms",
+            params![id, ms],
+        )?;
+    }
+    Ok(())
+}
+
 pub fn set_replay_gain(conn: &Connection, id: i64, db: f64) -> rusqlite::Result<()> {
     conn.execute("UPDATE tracks SET replay_gain = ?1 WHERE id = ?2", params![db, id])?;
+    Ok(())
+}
+
+// ---------- Me gusta ----------
+
+pub fn likes(conn: &Connection) -> rusqlite::Result<Vec<i64>> {
+    let mut stmt = conn.prepare("SELECT track_id FROM likes ORDER BY ts DESC")?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    rows.collect()
+}
+
+pub fn set_like(conn: &Connection, id: i64, liked: bool) -> rusqlite::Result<()> {
+    if liked {
+        conn.execute("INSERT OR IGNORE INTO likes (track_id, ts) VALUES (?1, ?2)", params![id, now()])?;
+    } else {
+        conn.execute("DELETE FROM likes WHERE track_id = ?1", [id])?;
+    }
     Ok(())
 }

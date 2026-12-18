@@ -121,6 +121,12 @@ export async function demoInvoke<T>(cmd: string, args: Record<string, unknown> =
       return r(playlists);
     case "playlist_tracks":
       return r(playlistIds[args.id as number] ?? []);
+    case "lastfm_status":
+      return r({ hasKey: false, user: null, pending: 0 });
+    case "app_version":
+      return r("0.3.0");
+    case "get_likes":
+      return r([7, 31, 32, 6, 22, 40, 1, 26, 13]);
     case "get_plays": {
       plays ??= fakePlays();
       const since = (args.since as number) ?? 0;
@@ -134,7 +140,7 @@ export async function demoInvoke<T>(cmd: string, args: Record<string, unknown> =
     case "search_covers":
       return r([]);
     case "remote_start":
-      return r({ url: "http://192.168.1.24:8642/?t=3f9a1c2e", token: "3f9a1c2e" });
+      return r({ url: "http://192.168.1.24:8642/?t=3f9a1c2e", token: "3f9a1c2e", guestUrl: "http://192.168.1.24:8642/?g=7b21d0aa" });
     default:
       return r(null);
   }

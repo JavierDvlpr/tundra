@@ -26,7 +26,11 @@
 - Vigila la carpeta: las canciones que agregas, cambias o borras aparecen solas
 - Edita la información (título, artista, álbum, año, género…) de una canción o de un álbum entero; los cambios se guardan en los archivos
 - Busca carátulas que falten en MusicBrainz / Cover Art Archive, o elige una imagen de tu PC
-- Listas automáticas que se arman solas: más escuchadas, escuchadas hace poco, agregadas este mes, favoritas olvidadas, nunca escuchadas, con energía y tranquilas
+- **Me gusta ♥** en cada canción, con su lista "Tus me gusta"
+- Importa playlists de Spotify (CSV de Exportify o el JSON de tus datos de Spotify) y archivos M3U: Tundra encuentra cuáles de esas canciones tienes
+- Exporta cualquier playlist como M3U
+- Encuentra canciones duplicadas (mismo título, artista y duración) y te dice cuál copia conviene conservar
+- Listas automáticas que se arman solas: tus me gusta, más escuchadas, escuchadas hace poco, agregadas este mes, favoritas olvidadas, nunca escuchadas, con energía y tranquilas
 
 **Reproducción**
 - Cola con *reproducir a continuación* y *agregar a la cola*, aleatorio y repetir (todo / una)
@@ -36,8 +40,13 @@
 - Recuerda la cola, la canción y el segundo en que ibas
 - Fundido entre canciones (0–12 s) o reproducción sin pausas
 - Igualar volumen: usa ReplayGain si la canción lo trae, o mide el volumen la primera vez que suena
+- **Sigue sonando**: cuando se acaba la cola, sigue con canciones parecidas (artista, género, época, BPM y tonalidad)
 - Letras sincronizadas tipo karaoke: desde archivos `.lrc`, la etiqueta de la canción o [LRCLIB](https://lrclib.net)
+- Corrige letras desfasadas con −/+, pega una letra que falte, o sincronízala tú tocando cada línea mientras suena
+- Pantalla **Ahora suena** a pantalla completa, con fondo de colores de la carátula y visualizador
 - Mini reproductor siempre visible encima de las demás ventanas
+- Ícono en la bandeja de Windows: cierras la ventana y la música sigue
+- Temporizador para dormir: 15–90 minutos, al terminar la canción o al terminar el álbum, con fundido
 
 **Modo DJ**
 - Dos decks con forma de onda a colores por bandas (graves, medios y agudos)
@@ -47,6 +56,7 @@
 - Detección de tonalidad en notación Camelot, con las canciones que combinan resaltadas en la lista
 - Keylock: cambia el tempo sin cambiar el tono
 - Pre-escucha por audífonos (PFL) en una segunda salida de audio, con mezcla cue/master
+- **Auto-DJ**: mezcla solo, eligiendo la siguiente canción por BPM y tonalidad, al beat y con intercambio de graves
 - Graba tu mezcla en un archivo WAV
 - Controladoras MIDI con *MIDI learn*: tocas "Asignar" y mueves una perilla
 - Guía paso a paso integrada para quien nunca ha mezclado
@@ -54,6 +64,9 @@
 **Estadísticas y extras**
 - Tu propio "Wrapped": minutos escuchados, canciones, artistas y álbumes favoritos, rachas y horas de escucha, con una imagen para compartir
 - Controla Tundra desde el navegador del celular en el mismo Wi-Fi (escaneas un QR, sin instalar nada)
+- **Modo fiesta**: tus amigos escanean otro QR y agregan canciones a la cola desde su celular (sin poder pausar ni saltar)
+- Scrobbling a Last.fm, con cola para cuando no hay internet (con tu propia clave de API de Last.fm)
+- Actualizaciones desde GitHub Releases con un clic
 - Discord Rich Presence: muestra lo que escuchas (con tu propio Application ID de Discord)
 
 **Apariencia**
@@ -87,6 +100,8 @@ Baja el instalador para tu sistema desde la página de [Releases](../../releases
 | Reproductor | `Ctrl + ← / →` | Canción anterior / siguiente |
 | Reproductor | `Ctrl + F` | Buscar |
 | Reproductor | `Ctrl + L` | Letra |
+| Reproductor | `F` | Pantalla Ahora suena (`F` otra vez: pantalla completa, `Esc`: salir) |
+| Letra, al sincronizar | `Espacio` / `Retroceso` | Marcar la línea / deshacer |
 | Reproductor | `Ctrl + M` / `Esc` | Mini reproductor / volver a la ventana completa |
 | Reproductor | `Alt + ← / →`, botones laterales del mouse | Atrás / adelante |
 | Modo DJ | `Z` / `X` | Play / cue del deck A |
