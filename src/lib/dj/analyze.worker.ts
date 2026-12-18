@@ -1,3 +1,4 @@
+import { detectKey } from "./keys";
 /// <reference lib="webworker" />
 // Analiza una canción ya decodificada (mono): forma de onda por bandas y BPM.
 
@@ -15,6 +16,8 @@ export interface AnalyzeOut {
   bpm: number | null;
   /** Segundo en que cae el primer beat de la grilla. */
   offset: number;
+  /** Tonalidad en notación Camelot ("8A"). */
+  key: string | null;
 }
 
 const WAVE_RATE = 150; // columnas por segundo
@@ -212,6 +215,7 @@ self.onmessage = (e: MessageEvent<AnalyzeIn>) => {
     high: toBytes(ph, ref),
     bpm,
     offset,
+    key: detectKey(data, sr),
   };
   (self as unknown as Worker).postMessage(out, [out.low.buffer, out.mid.buffer, out.high.buffer]);
 };

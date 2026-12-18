@@ -9,6 +9,47 @@
   import MixerPanel from "./MixerPanel.svelte";
   import Browser from "./Browser.svelte";
   import DjGuide from "./DjGuide.svelte";
+  import MidiPanel from "./MidiPanel.svelte";
+  import { midi } from "./midi.svelte";
+  import { save } from "@tauri-apps/plugin-dialog";
+  import { fmtTime } from "../api";
+  import { library } from "../library.svelte";
+  import { player } from "../player.svelte";
+  import { DEMO } from "../demo";
+
+  let midiOpen = $state(false);
+  let cueOpen = $state(false);
+
+  // Si ya se asignaron controles MIDI antes, conectarse solo.
+  $effect(() => {
+    if (Object.keys(midi.map).length) midi.start();
+  });
+
+  async function toggleRec() {
+    if (mixer.recording) {
+      const bytes = await mixer.stopRecording();
+      player.flash(t("dj.recSaved", { mb: (bytes / 1048576).toFixed(1) }));
+      return;
+    }
+    if (DEMO) return player.flash(t("dj.recDemo"));
+    const d = new Date();
+    const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}`;
+    const path = await save({
+      defaultPath: `${library.musicDir ?? ""}\\Tundra mix ${stamp}.wav`.replace(/^\\/, ""),
+      filters: [{ name: "WAV", extensions: ["wav"] }],
+    });
+    if (!path) return;
+    try {
+      await mixer.startRecording(path);
+    } catch (e) {
+      player.flash(String(e));
+    }
+  }
+
+  function openCue() {
+    cueOpen = !cueOpen;
+    if (cueOpen) mixer.listDevices();
+  }
 
   let guide = $state(!localStorage.getItem("tundra.djGuideSeen"));
   onMount(() => mixer.attach());
@@ -39,6 +80,41 @@
     </button>
     <h1><Icon name="dj" size={20} /> {t("dj.title")}</h1>
     <span class="keys">{t("dj.keys")}</span>
+    <div class="tools">
+      <button class="tool rec" class:on={mixer.recording} onclick={toggleRec} disabled={!mixer.canRecord && !DEMO} title={t("dj.recTitle")}>
+        <Icon name={mixer.recording ? "stop" : "record"} size={15} />
+        {mixer.recording ? fmtTime(mixer.recSecs) : t("dj.rec")}
+      </button>
+      <div class="cue-wrap">
+        <button class="tool" class:on={!!mixer.cueDevice} onclick={openCue} title={t("dj.cueTitleBtn")}>
+          <Icon name="headphones" size={15} /> {t("dj.headphones")}
+        </button>
+        {#if cueOpen}
+          <div class="pop">
+            <label>
+              {t("dj.cueDevice")}
+              <select value={mixer.cueDevice} onchange={(e) => mixer.setCueDevice((e.target as HTMLSelectElement).value)}>
+                <option value="">{t("dj.cueNone")}</option>
+                {#each mixer.cueDevices as d (d.id)}<option value={d.id}>{d.label}</option>{/each}
+              </select>
+            </label>
+            {#if mixer.cueDevices.length && mixer.cueDevices.every((d) => d.label.startsWith(t("dj.output")))}
+              <button class="link-btn" onclick={() => mixer.listDevices(true)}>{t("dj.cueNames")}</button>
+            {/if}
+            <label>
+              {t("dj.cueMix")}
+              <input type="range" min="0" max="1" step="0.01" value={mixer.cueMix} oninput={(e) => mixer.setCueMix(Number((e.target as HTMLInputElement).value))} />
+              <span class="ends"><span>{t("dj.cueOnly")}</span><span>{t("dj.masterOnly")}</span></span>
+            </label>
+            <p class="hint">{t("dj.cueHint")}</p>
+            {#if mixer.cueError}<p class="err">{mixer.cueError}</p>{/if}
+          </div>
+        {/if}
+      </div>
+      <button class="tool" class:on={midi.devices.length > 0} onclick={() => (midiOpen = true)} title={t("midi.title")}>
+        <Icon name="midi" size={15} /> MIDI
+      </button>
+    </div>
     <button class="help" onclick={() => (guide = true)}>? {t("dj.help")}</button>
   </header>
 
@@ -57,6 +133,7 @@
 </div>
 
 <DjGuide bind:open={guide} />
+{#if midiOpen}<MidiPanel onclose={() => (midiOpen = false)} />{/if}
 
 <style>
   .dj {
@@ -100,6 +177,91 @@
   }
   .keys b {
     color: var(--text-2);
+  }
+  .tools {
+    display: flex;
+    gap: 6px;
+  }
+  .tool {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 16px;
+    background: var(--surface);
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .tool:hover {
+    color: var(--text);
+  }
+  .tool.on {
+    color: var(--accent);
+  }
+  .tool.rec.on {
+    background: #e5484d;
+    color: #fff;
+  }
+  .cue-wrap {
+    position: relative;
+  }
+  .pop {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 50;
+    width: 280px;
+    padding: 14px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .pop label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .pop select {
+    height: 32px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text);
+    padding: 0 6px;
+  }
+  .pop input {
+    accent-color: var(--accent);
+  }
+  .ends {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .hint {
+    margin: 0;
+    font-size: 11.5px;
+    color: var(--muted);
+    line-height: 1.45;
+  }
+  .err {
+    margin: 0;
+    font-size: 12px;
+    color: #e5484d;
+  }
+  .link-btn {
+    align-self: flex-start;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent);
   }
   .help {
     font-size: 13px;

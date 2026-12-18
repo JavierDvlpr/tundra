@@ -79,6 +79,7 @@ class Library {
       await listen<{ done: number; total: number }>("scan-progress", (e) => {
         this.progress = e.payload;
       });
+    if (!DEMO) await listen("library-changed", () => this.scan());
     const s = await api.settings();
     this.musicDir = s.musicDir;
     this.defaultDir = s.defaultMusicDir;
@@ -100,14 +101,21 @@ class Library {
       albumArtist: ua.has(tr.albumArtist) ? artist : tr.albumArtist,
       album: ub.has(tr.album) ? album : tr.album,
     }));
+    window.dispatchEvent(new Event("tundra:tracks"));
   }
 
   async loadPlaylists() {
     this.playlists = await api.playlists();
   }
 
+  private again = false;
+
   async scan() {
-    if (this.scanning || !this.musicDir) return;
+    if (!this.musicDir) return;
+    if (this.scanning) {
+      this.again = true; // llegaron cambios mientras escaneaba: repetir al terminar
+      return;
+    }
     this.scanning = true;
     this.error = null;
     this.progress = { done: 0, total: 0 };
@@ -120,6 +128,10 @@ class Library {
       this.error = String(e);
     } finally {
       this.scanning = false;
+      if (this.again) {
+        this.again = false;
+        this.scan();
+      }
     }
   }
 

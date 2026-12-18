@@ -5,14 +5,17 @@
   import { nav, type Route } from "./nav.svelte";
   import Icon from "./Icon.svelte";
   import ThemePicker from "./ThemePicker.svelte";
+  import { SMART } from "./smart";
 
   const items: { label: Key; icon: string; route: Route }[] = [
     { label: "nav.home", icon: "home", route: { name: "home" } },
     { label: "nav.songs", icon: "songs", route: { name: "songs" } },
     { label: "nav.albums", icon: "album", route: { name: "albums" } },
     { label: "nav.artists", icon: "artist", route: { name: "artists" } },
+    { label: "nav.stats", icon: "stats", route: { name: "stats" } },
     { label: "nav.dj", icon: "dj", route: { name: "dj" } },
   ];
+  let smartOpen = $state(localStorage.getItem("tundra.smartOpen") !== "0");
 
   const active = (r: Route) => !nav.query && nav.route.name === r.name;
 
@@ -43,6 +46,30 @@
     <button class="icon-btn" onclick={newPlaylist} title={t("nav.newPlaylist")}><Icon name="plus" size={18} /></button>
   </div>
   <div class="pl-list">
+    <button
+      class="smart-head"
+      onclick={() => {
+        smartOpen = !smartOpen;
+        localStorage.setItem("tundra.smartOpen", smartOpen ? "1" : "0");
+      }}
+      aria-expanded={smartOpen}
+    >
+      <Icon name="sparkle" size={14} />
+      {t("nav.smart")}
+      <span class="chev" class:open={smartOpen}><Icon name="right" size={14} /></span>
+    </button>
+    {#if smartOpen}
+      {#each SMART as sl (sl.id)}
+        <button
+          class="item pl smart"
+          class:active={!nav.query && nav.route.name === "smart" && nav.route.id === sl.id}
+          onclick={() => nav.go({ name: "smart", id: sl.id })}
+        >
+          <span class="dot" style="background: linear-gradient(135deg, {sl.colors[0]}, {sl.colors[1]})"></span>
+          <span class="name">{t(sl.name)}</span>
+        </button>
+      {/each}
+    {/if}
     {#each library.playlists as p (p.id)}
       <button
         class="item pl"
@@ -63,6 +90,9 @@
       <span>{library.musicDir?.split(/[\\/]/).pop()}</span>
     </button>
     <ThemePicker />
+    <button class="icon-btn" class:on={nav.route.name === "settings" && !nav.query} onclick={() => nav.go({ name: "settings" })} title={t("nav.settings")}>
+      <Icon name="settings" size={16} />
+    </button>
     <button class="icon-btn" class:spin={library.scanning} onclick={() => library.scan()} title={t("nav.rescan")}>
       <Icon name="refresh" size={16} />
     </button>
@@ -70,6 +100,39 @@
 </nav>
 
 <style>
+  .smart-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .smart-head:hover {
+    color: var(--text-2);
+  }
+  .chev {
+    margin-left: auto;
+    display: grid;
+    transition: transform 0.15s;
+  }
+  .chev.open {
+    transform: rotate(90deg);
+  }
+  .smart .dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    flex: none;
+  }
+  .item.smart {
+    gap: 10px;
+    justify-content: flex-start;
+  }
   .side {
     width: 240px;
     background: var(--surface);

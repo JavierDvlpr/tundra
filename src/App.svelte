@@ -20,9 +20,21 @@
   import SearchView from "./lib/views/SearchView.svelte";
   import DjView from "./lib/dj/DjView.svelte";
   import { DEMO } from "./lib/demo";
+  import { prefs } from "./lib/prefs.svelte";
   import { themes } from "./lib/themes.svelte";
   import { i18n, type Lang } from "./lib/i18n.svelte";
   import { mixer } from "./lib/dj/engine.svelte";
+  import { ui } from "./lib/ui.svelte";
+  import { stats } from "./lib/stats.svelte";
+  import { integrations } from "./lib/integrations.svelte";
+  import { enterMini, exitMini } from "./lib/miniwindow";
+  import MiniPlayer from "./lib/MiniPlayer.svelte";
+  import LyricsView from "./lib/views/LyricsView.svelte";
+  import StatsView from "./lib/views/StatsView.svelte";
+  import SettingsView from "./lib/views/SettingsView.svelte";
+  import SmartView from "./lib/views/SmartView.svelte";
+  import TagEditor from "./lib/TagEditor.svelte";
+  import CoverSearch from "./lib/CoverSearch.svelte";
 
   let queueOpen = $state(false);
   let search: HTMLInputElement | undefined = $state();
@@ -36,16 +48,30 @@
       if (q.get("guide") === "0") localStorage.setItem("tundra.djGuideSeen", "1");
     }
     await library.init();
+    stats.load();
+    integrations.start();
     if (DEMO) {
       const q = new URLSearchParams(location.search);
       const route = q.get("route");
       if (route === "album") nav.go({ name: "album", key: library.albums[1].key });
       else if (route === "artist") nav.go({ name: "artist", artist: "Neon Atlas" });
       else if (route === "playlist") nav.go({ name: "playlist", id: 2 });
+      else if (route === "smart") nav.go({ name: "smart", id: q.get("smart") ?? "top" });
       else if (route) nav.go({ name: route } as never);
       if (q.get("queue")) queueOpen = true;
       const tr = library.tracks;
       if (q.get("play")) player.preview(library.albums[1].tracks, 1, 74);
+      if (q.get("lyrics")) {
+        const al = library.albums.find((a) => a.title === "Casa de Luz")!;
+        player.preview(al.tracks, 1, 24);
+        ui.lyrics = true;
+      }
+      if (q.get("mini")) {
+        player.preview(library.albums[1].tracks, 1, 74);
+        ui.mini = true;
+      }
+      if (q.get("edit")) ui.editing = library.albums[2].tracks;
+      if (q.get("dyn")) prefs.dynamicColors = true;
       if (q.get("decks")) {
         await Promise.all([mixer.a.load(tr[6]), mixer.b.load(tr[40])]);
         mixer.a.seek(31.2);
@@ -71,7 +97,15 @@
   });
 
   function onKey(e: KeyboardEvent) {
+    if (ui.mini) {
+      if (e.code === "Space") {
+        e.preventDefault();
+        player.toggle();
+      } else if (e.key === "Escape") exitMini();
+      return;
+    }
     if (nav.route.name === "dj" && !nav.query) return; // el modo DJ tiene sus propios atajos
+    if (ui.editing || ui.coverFor) return;
     const typing = (e.target as HTMLElement)?.tagName === "INPUT";
     if (e.ctrlKey && e.key.toLowerCase() === "f") {
       e.preventDefault();
@@ -84,6 +118,12 @@
     } else if (e.code === "Space") {
       e.preventDefault();
       player.toggle();
+    } else if (e.ctrlKey && e.key.toLowerCase() === "l") {
+      e.preventDefault();
+      ui.lyrics = !ui.lyrics;
+    } else if (e.ctrlKey && e.key.toLowerCase() === "m") {
+      e.preventDefault();
+      enterMini();
     } else if (e.ctrlKey && e.key === "ArrowRight") {
       player.next();
     } else if (e.ctrlKey && e.key === "ArrowLeft") {
@@ -103,6 +143,8 @@
   <div class="loading"><Icon name="logo" size={40} /></div>
 {:else if !library.musicDir}
   <Setup />
+{:else if ui.mini}
+  <MiniPlayer />
 {:else if nav.route.name === "dj" && !nav.query}
   <DjView />
 {:else}
@@ -110,6 +152,7 @@
     <div class="top">
       <Sidebar />
       <main class="main">
+        {#if ui.lyrics}<LyricsView />{/if}
         <div class="main-scroll">
           <div class="topbar">
             <div class="navbtns">
@@ -150,6 +193,12 @@
             {#key nav.route.artist}<ArtistView artist={nav.route.artist} />{/key}
           {:else if nav.route.name === "playlist"}
             {#key nav.route.id}<PlaylistView id={nav.route.id} />{/key}
+          {:else if nav.route.name === "smart"}
+            {#key nav.route.id}<SmartView id={nav.route.id} />{/key}
+          {:else if nav.route.name === "stats"}
+            <StatsView />
+          {:else if nav.route.name === "settings"}
+            <SettingsView />
           {/if}
         </div>
       </main>
@@ -158,6 +207,8 @@
     <PlayerBar bind:queueOpen />
   </div>
   <ContextMenu />
+  {#if ui.editing}{#key ui.editing}<TagEditor tracks={ui.editing} />{/key}{/if}
+  {#if ui.coverFor}{#key ui.coverFor}<CoverSearch tracks={ui.coverFor} />{/key}{/if}
   {#if player.toast}<div class="toast">{player.toast}</div>{/if}
 {/if}
 
@@ -181,6 +232,7 @@
     min-height: 0;
   }
   .main {
+    position: relative;
     flex: 1;
     min-width: 0;
     background: var(--surface);

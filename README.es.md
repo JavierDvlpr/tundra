@@ -23,6 +23,10 @@
 - Lee una carpeta con archivos MP3, FLAC, M4A/AAC, OGG, OPUS y WAV, con sus etiquetas y carátulas
 - Explora por canciones, álbumes y artistas, con búsqueda instantánea que ignora las tildes
 - Solo vuelve a leer los archivos nuevos o modificados, así que abre rápido aunque tengas mucha música
+- Vigila la carpeta: las canciones que agregas, cambias o borras aparecen solas
+- Edita la información (título, artista, álbum, año, género…) de una canción o de un álbum entero; los cambios se guardan en los archivos
+- Busca carátulas que falten en MusicBrainz / Cover Art Archive, o elige una imagen de tu PC
+- Listas automáticas que se arman solas: más escuchadas, escuchadas hace poco, agregadas este mes, favoritas olvidadas, nunca escuchadas, con energía y tranquilas
 
 **Reproducción**
 - Cola con *reproducir a continuación* y *agregar a la cola*, aleatorio y repetir (todo / una)
@@ -30,21 +34,43 @@
 - Ecualizador de 3 bandas (bajos, medios, agudos) con presets
 - Teclas multimedia y panel "reproduciendo ahora" de Windows, con la carátula
 - Recuerda la cola, la canción y el segundo en que ibas
+- Fundido entre canciones (0–12 s) o reproducción sin pausas
+- Igualar volumen: usa ReplayGain si la canción lo trae, o mide el volumen la primera vez que suena
+- Letras sincronizadas tipo karaoke: desde archivos `.lrc`, la etiqueta de la canción o [LRCLIB](https://lrclib.net)
+- Mini reproductor siempre visible encima de las demás ventanas
 
 **Modo DJ**
 - Dos decks con forma de onda a colores por bandas (graves, medios y agudos)
 - Detección automática de BPM y grilla de beats, **SYNC** para igualar tempo y fase
 - CUE, 4 hot cues, loops por beats (1–16), pitch (±8 / ±16 / ±50 %) y nudge
 - Mezclador con trim, EQ de 3 bandas con kill, filtro, eco sincronizado, faders, vúmetros y crossfader
+- Detección de tonalidad en notación Camelot, con las canciones que combinan resaltadas en la lista
+- Keylock: cambia el tempo sin cambiar el tono
+- Pre-escucha por audífonos (PFL) en una segunda salida de audio, con mezcla cue/master
+- Graba tu mezcla en un archivo WAV
+- Controladoras MIDI con *MIDI learn*: tocas "Asignar" y mueves una perilla
 - Guía paso a paso integrada para quien nunca ha mezclado
+
+**Estadísticas y extras**
+- Tu propio "Wrapped": minutos escuchados, canciones, artistas y álbumes favoritos, rachas y horas de escucha, con una imagen para compartir
+- Controla Tundra desde el navegador del celular en el mismo Wi-Fi (escaneas un QR, sin instalar nada)
+- Discord Rich Presence: muestra lo que escuchas (con tu propio Application ID de Discord)
 
 **Apariencia**
 - 11 temas más *Automático*: Hielo, Hielo noche, Black, White, Morado, Lavanda, Azul, Verde, Atardecer, Neón y Rosa
+- Opción para que el color de acento salga de la carátula que suena
 - Interfaz en español e inglés
 
 <p align="center">
   <img src="docs/screenshots/dj-hielo.png" alt="Modo DJ con dos decks y el mezclador" />
 </p>
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/stats.png" alt="Estadísticas de escucha, tema Verde" /></td>
+    <td><img src="docs/screenshots/lyrics.png" alt="Letras sincronizadas con los colores de la carátula, tema Rosa" /></td>
+  </tr>
+</table>
 
 ## Descarga
 
@@ -60,6 +86,8 @@ Baja el instalador para tu sistema desde la página de [Releases](../../releases
 | Reproductor | `Espacio` | Reproducir / pausar |
 | Reproductor | `Ctrl + ← / →` | Canción anterior / siguiente |
 | Reproductor | `Ctrl + F` | Buscar |
+| Reproductor | `Ctrl + L` | Letra |
+| Reproductor | `Ctrl + M` / `Esc` | Mini reproductor / volver a la ventana completa |
 | Reproductor | `Alt + ← / →`, botones laterales del mouse | Atrás / adelante |
 | Modo DJ | `Z` / `X` | Play / cue del deck A |
 | Modo DJ | `M` / `N` | Play / cue del deck B |

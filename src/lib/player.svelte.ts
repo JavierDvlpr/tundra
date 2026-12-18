@@ -1,7 +1,12 @@
 import { t, type Key } from "./i18n.svelte";
 import { fileUrl, type Track } from "./api";
 import { albumKey, library } from "./library.svelte";
-import { audioCtx, claimOutput, onOutputClaimed } from "./audio/context";
+import { api } from "./api";
+import { audioCtx, claimOutput, dbToGain, onOutputClaimed } from "./audio/context";
+import { measureGain } from "./audio/loudness";
+import { DEMO } from "./demo";
+import { prefs } from "./prefs.svelte";
+import { stats } from "./stats.svelte";
 import { makeEq3, setDb, type Eq3 } from "./audio/eq";
 
 export interface QueueItem {
@@ -42,8 +47,29 @@ function shuffled<T>(arr: T[]): T[] {
   return a;
 }
 
+interface Slot {
+  audio: HTMLAudioElement;
+  /** Fundido de entrada/salida (crossfade). */
+  fade: GainNode | null;
+  /** Normalización de volumen de la canción cargada. */
+  level: GainNode | null;
+  /** uid de la canción ya cargada de antemano en este reproductor, o 0. */
+  preloaded: number;
+}
+
 class Player {
-  private audio = new Audio();
+  /** Dos reproductores: uno suena y el otro tiene lista la siguiente canción. */
+  private slots: Slot[] = [0, 1].map(() => ({ audio: new Audio(), fade: null, level: null, preloaded: 0 }));
+  private active = 0;
+  private get cur() { return this.slots[this.active]; }
+  private get other() { return this.slots[1 - this.active]; }
+  private fadeTimer = 0;
+  private fading = false;
+  /** Segundos escuchados de la canción actual, para el historial. */
+  private listened = 0;
+  private lastTime = 0;
+  private measuring = new Set<number>();
+
   /** Orden sin mezclar, para volver a él al apagar el aleatorio. */
   private original: QueueItem[] = [];
 
@@ -67,42 +93,100 @@ class Player {
   upNext = $derived(this.queue.slice(this.index + 1));
 
   constructor() {
-    const a = this.audio;
-    a.preload = "auto";
-    a.crossOrigin = "anonymous"; // necesario para pasar el audio por el ecualizador
-    a.addEventListener("timeupdate", () => (this.time = a.currentTime));
-    a.addEventListener("durationchange", () => (this.duration = a.duration || 0));
-    a.addEventListener("play", () => {
-      this.playing = true;
-      claimOutput("player");
-    });
-    onOutputClaimed("player", () => a.pause());
-    a.addEventListener("pause", () => (this.playing = false));
-    a.addEventListener("ended", () => this.onEnded());
-    a.addEventListener("error", () => {
-      if (!this.current) return;
-      this.flash(t("player.cantPlay", { title: this.current.title }));
-      if (this.index < this.queue.length - 1) this.next();
-    });
+    for (const slot of this.slots) {
+      const a = slot.audio;
+      a.preload = "auto";
+      a.crossOrigin = "anonymous"; // necesario para pasar el audio por el ecualizador
+      const mine = () => slot === this.cur;
+      a.addEventListener("timeupdate", () => mine() && this.onTime());
+      a.addEventListener("durationchange", () => mine() && (this.duration = a.duration || 0));
+      a.addEventListener("play", () => {
+        if (!mine()) return;
+        this.playing = true;
+        claimOutput("player");
+      });
+      a.addEventListener("pause", () => mine() && !this.fading && (this.playing = false));
+      a.addEventListener("ended", () => mine() && this.onEnded());
+      a.addEventListener("error", () => {
+        if (!mine() || !this.current || !a.getAttribute("src")) return;
+        this.flash(t("player.cantPlay", { title: this.current.title }));
+        if (this.index < this.queue.length - 1) this.next();
+      });
+    }
+    onOutputClaimed("player", () => this.pause());
     this.setupMediaSession();
-    window.addEventListener("beforeunload", () => this.save());
+    window.addEventListener("beforeunload", () => {
+      this.finishListen();
+      this.save();
+    });
     setInterval(() => this.save(), 5000);
+    // Si la biblioteca se recarga (por ejemplo tras editar etiquetas), actualizar la cola.
+    window.addEventListener("tundra:tracks", () => {
+      const swap = (i: QueueItem) => {
+        const fresh = library.byId.get(i.track.id);
+        if (fresh && fresh !== i.track) i.track = fresh;
+      };
+      this.queue.forEach(swap);
+      this.original.forEach(swap);
+      this.queue = [...this.queue];
+    });
   }
 
-  // ---------- Ecualizador ----------
+  // ---------- Audio: reproductores → ecualizador → volumen → salida ----------
 
-  /** Conecta <audio> → EQ → salida. Se hace una sola vez, al primer play. */
   private ensureGraph() {
-    const ctx = audioCtx();
     if (this.eqNodes) return;
-    const src = ctx.createMediaElementSource(this.audio);
+    const ctx = audioCtx();
     this.eqNodes = makeEq3(ctx, { low: 120, mid: 1000, high: 6000 });
-    src.connect(this.eqNodes.input);
+    for (const slot of this.slots) {
+      const src = ctx.createMediaElementSource(slot.audio);
+      slot.level = ctx.createGain();
+      slot.fade = ctx.createGain();
+      slot.fade.gain.value = slot === this.cur ? 1 : 0;
+      src.connect(slot.level).connect(slot.fade).connect(this.eqNodes.input);
+      slot.audio.volume = 1;
+    }
     // Con Web Audio el navegador ignora audio.volume: el volumen va en este nodo.
     this.gain = ctx.createGain();
     this.eqNodes.output.connect(this.gain).connect(ctx.destination);
     this.applyEq();
     this.applyVolume();
+    this.applyLevel(this.cur, this.current);
+  }
+
+  /** Normalización: sube o baja la canción según su ReplayGain (o lo mide si no lo tiene). */
+  private applyLevel(slot: Slot, track: Track | null) {
+    if (!slot.level || !track) return;
+    const db = prefs.normalize && track.replayGain != null ? track.replayGain : 0;
+    // Nunca subir tanto que sature: como máximo +6 dB.
+    slot.level.gain.setTargetAtTime(dbToGain(Math.min(6, db)), slot.level.context.currentTime, 0.05);
+    if (prefs.normalize && track.replayGain == null) this.measure(track);
+  }
+
+  private async measure(track: Track) {
+    if (DEMO || this.measuring.has(track.id) || track.duration > 20 * 60) return;
+    this.measuring.add(track.id);
+    try {
+      const data = await (await fetch(fileUrl(track.path))).arrayBuffer();
+      const gain = await measureGain(audioCtx(), data);
+      track.replayGain = Math.round(gain * 100) / 100;
+      api.setReplayGain(track.id, track.replayGain).catch(() => {});
+      for (const slot of this.slots) {
+        const item = this.queue.find((i) => i.track.id === track.id);
+        if (item && (slot === this.cur ? this.current?.id === track.id : slot.preloaded === item.uid)) {
+          this.applyLevel(slot, track);
+        }
+      }
+    } catch {
+      /* archivo raro: se queda sin normalizar */
+    } finally {
+      this.measuring.delete(track.id);
+    }
+  }
+
+  /** Vuelve a aplicar la normalización (al cambiar la opción). */
+  refreshLevel() {
+    this.applyLevel(this.cur, this.current);
   }
 
   private applyEq() {
@@ -125,30 +209,140 @@ class Player {
   }
 
   pause() {
-    this.audio.pause();
+    this.cancelFade();
+    this.cur.audio.pause();
   }
 
   // ---------- Reproducción ----------
 
+  private nextIndex(): number | null {
+    if (this.index < this.queue.length - 1) return this.index + 1;
+    if (this.repeat === "all" && this.queue.length) return 0;
+    return null;
+  }
+
+  /** Si había un fundido a medias, lo termina de golpe. */
+  private cancelFade() {
+    if (!this.fading) return;
+    clearTimeout(this.fadeTimer);
+    this.fading = false;
+    const old = this.other;
+    old.audio.pause();
+    const now = audioCtx().currentTime;
+    old.fade?.gain.cancelScheduledValues(now);
+    old.fade?.gain.setValueAtTime(0, now);
+    this.cur.fade?.gain.cancelScheduledValues(now);
+    this.cur.fade?.gain.setValueAtTime(1, now);
+  }
+
   private load(autoplay = true, startAt = 0) {
-    const t = this.current;
-    if (!t) {
-      this.audio.removeAttribute("src");
-      this.audio.load();
+    this.finishListen();
+    this.cancelFade();
+    const tr = this.current;
+    const item = this.queue[this.index];
+    // Si el otro reproductor ya tenía esta canción lista, se usa ese (arranca al instante).
+    if (item && this.other.preloaded === item.uid && autoplay && !startAt) {
+      this.cur.audio.pause();
+      this.active = 1 - this.active;
+      const now = audioCtx().currentTime;
+      this.other.fade?.gain.setValueAtTime(0, now);
+      this.cur.fade?.gain.setValueAtTime(1, now);
+    }
+    const a = this.cur.audio;
+    this.other.audio.pause();
+    this.other.preloaded = 0;
+    if (!tr || !item) {
+      a.removeAttribute("src");
+      a.load();
       this.time = this.duration = 0;
       return;
     }
-    this.audio.src = fileUrl(t.path);
+    if (DEMO) {
+      // La demo no tiene archivos de audio: solo se muestra la canción.
+      this.time = startAt;
+      this.duration = tr.duration;
+      this.updateMediaSession();
+      return;
+    }
+    if (this.cur.preloaded !== item.uid) {
+      a.src = fileUrl(tr.path);
+      if (startAt) a.currentTime = startAt;
+    } else if (startAt) a.currentTime = startAt;
+    else if (a.currentTime > 0.5) a.currentTime = 0;
+    this.cur.preloaded = 0;
+    this.time = this.lastTime = startAt;
+    this.duration = tr.duration;
     this.applyVolume();
-    this.time = startAt;
-    this.duration = t.duration;
-    if (startAt) this.audio.currentTime = startAt;
     if (autoplay) {
       this.ensureGraph();
-      this.audio.play().catch(() => {});
+      this.applyLevel(this.cur, tr);
+      a.play().catch(() => {});
     }
     this.updateMediaSession();
-    this.rememberAlbum(t);
+    this.rememberAlbum(tr);
+  }
+
+  private onTime() {
+    const a = this.cur.audio;
+    const now = a.currentTime;
+    const delta = now - this.lastTime;
+    if (delta > 0 && delta < 2 && !a.paused) this.listened += delta;
+    this.lastTime = now;
+    this.time = now;
+    if (this.fading || this.repeat === "one") return;
+    const left = (a.duration || this.duration) - now;
+    const ni = this.nextIndex();
+    if (ni == null || !isFinite(left)) return;
+    const cf = prefs.crossfade;
+    // Cargar la siguiente canción con tiempo, para que entre sin pausa.
+    const next = this.queue[ni];
+    if (left < cf + 15 && this.other.preloaded !== next.uid) {
+      this.other.preloaded = next.uid;
+      this.other.audio.src = fileUrl(next.track.path);
+      this.other.audio.load();
+      if (this.eqNodes) this.applyLevel(this.other, next.track);
+    }
+    if (cf > 0 && left <= cf && left > 0.3 && !a.paused) this.crossfadeTo(ni, Math.min(cf, left));
+  }
+
+  private crossfadeTo(ni: number, secs: number) {
+    this.ensureGraph();
+    this.finishListen();
+    const from = this.cur;
+    this.index = ni;
+    const item = this.queue[ni];
+    const to = this.other;
+    if (to.preloaded !== item.uid) to.audio.src = fileUrl(item.track.path);
+    to.preloaded = 0;
+    this.active = 1 - this.active;
+    this.fading = true;
+    const now = audioCtx().currentTime;
+    to.fade!.gain.cancelScheduledValues(now);
+    to.fade!.gain.setValueAtTime(0, now);
+    to.fade!.gain.linearRampToValueAtTime(1, now + secs);
+    from.fade!.gain.cancelScheduledValues(now);
+    from.fade!.gain.setValueAtTime(from.fade!.gain.value, now);
+    from.fade!.gain.linearRampToValueAtTime(0, now + secs);
+    this.applyLevel(to, item.track);
+    to.audio.currentTime = 0;
+    to.audio.play().catch(() => {});
+    this.time = this.lastTime = 0;
+    this.duration = item.track.duration;
+    this.updateMediaSession();
+    this.rememberAlbum(item.track);
+    this.fadeTimer = window.setTimeout(() => {
+      this.fading = false;
+      from.audio.pause();
+    }, secs * 1000 + 50);
+  }
+
+  /** Guarda en el historial la canción que estaba sonando, si se escuchó lo suficiente. */
+  private finishListen() {
+    const tr = this.current;
+    const secs = this.listened;
+    this.listened = 0;
+    if (!tr || DEMO) return;
+    if (secs >= 30 || (tr.duration > 0 && secs >= tr.duration * 0.5)) stats.add(tr.id, Math.round(secs));
   }
 
   /** Reemplaza la cola con `tracks` y empieza en `start`. */
@@ -216,28 +410,27 @@ class Player {
 
   toggle() {
     if (!this.current) return;
-    if (this.audio.paused) {
+    const a = this.cur.audio;
+    if (a.paused) {
       this.ensureGraph();
-      if (!this.audio.src) this.load();
-      else this.audio.play().catch(() => {});
-    } else this.audio.pause();
+      if (!a.getAttribute("src")) this.load();
+      else a.play().catch(() => {});
+    } else this.pause();
   }
 
   next() {
-    if (this.index < this.queue.length - 1) {
-      this.index++;
-      this.load();
-    } else if (this.repeat === "all" && this.queue.length) {
-      this.index = 0;
+    const ni = this.nextIndex();
+    if (ni != null) {
+      this.index = ni;
       this.load();
     } else {
-      this.audio.pause();
-      this.audio.currentTime = 0;
+      this.pause();
+      this.cur.audio.currentTime = 0;
     }
   }
 
   prev() {
-    if (this.audio.currentTime > 3 || this.index === 0) {
+    if (this.cur.audio.currentTime > 3 || this.index === 0) {
       this.seek(0);
     } else {
       this.index--;
@@ -247,15 +440,25 @@ class Player {
 
   private onEnded() {
     if (this.repeat === "one") {
+      this.finishListen();
       this.seek(0);
-      this.audio.play().catch(() => {});
+      this.cur.audio.play().catch(() => {});
       return;
-    } else this.next();
+    }
+    const ni = this.nextIndex();
+    if (ni == null) {
+      this.finishListen();
+      this.playing = false;
+      return;
+    }
+    this.index = ni;
+    this.load();
   }
 
   seek(t: number) {
-    this.audio.currentTime = t;
-    this.time = t;
+    this.cancelFade();
+    this.cur.audio.currentTime = t;
+    this.time = this.lastTime = t;
   }
 
   setVolume(v: number) {
@@ -272,10 +475,9 @@ class Player {
   private applyVolume() {
     const v = this.muted ? 0 : this.volume ** 2;
     if (this.gain) {
-      this.audio.volume = 1;
       this.gain.gain.setTargetAtTime(v, this.gain.context.currentTime, 0.02);
     } else {
-      this.audio.volume = v;
+      for (const slot of this.slots) slot.audio.volume = v;
     }
   }
 

@@ -1,6 +1,6 @@
 // Modo demo: cuando la interfaz corre en un navegador normal (sin Tauri), usa una
 // biblioteca inventada. Sirve para probar la UI con `npm run dev` y para las capturas.
-import type { Playlist, Track } from "./api";
+import type { Play, Playlist, Track } from "./api";
 
 export const DEMO = typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window);
 
@@ -29,6 +29,7 @@ function cover(colors: [string, string], i: number): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
+const KEYS = ["8A", "9A", "5A", "11B", "4A", "2B", "8B", "10A", "6A", "12A", "1B", "3A"];
 let id = 1;
 const now = Math.floor(Date.now() / 1000);
 export const demoTracks: Track[] = ALBUMS.flatMap((al, ai) =>
@@ -48,6 +49,8 @@ export const demoTracks: Track[] = ALBUMS.flatMap((al, ai) =>
     added: now - ai * 86400,
     bpm: al.bpm + (si % 3 === 0 ? 0 : si % 2 ? 1 : -1),
     beatOffset: 0.12,
+    musicKey: KEYS[(ai * 5 + si * 7) % KEYS.length],
+    replayGain: -6,
   })),
 );
 
@@ -59,6 +62,51 @@ const playlistIds: Record<number, number[]> = {
   1: [1, 2, 3, 22, 23, 24, 26, 27],
   2: [6, 7, 8, 40, 41, 42],
 };
+
+/** Un año de escuchas inventadas, con preferencias claras para que las estadísticas se vean reales. */
+function fakePlays(): Play[] {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const fav = [7, 31, 32, 6, 1, 22, 23, 33, 40, 8, 2, 26];
+  const out: Play[] = [];
+  const day = 86400;
+  for (let d = 365; d >= 0; d--) {
+    if (rnd() < 0.18) continue;
+    const n = 3 + Math.floor(rnd() * 14);
+    for (let k = 0; k < n; k++) {
+      const hour = rnd() < 0.6 ? 18 + Math.floor(rnd() * 5) : 8 + Math.floor(rnd() * 10);
+      const id = rnd() < 0.55 ? fav[Math.floor(rnd() * rnd() * fav.length)] : 1 + Math.floor(rnd() * demoTracks.length);
+      const t = demoTracks[id - 1];
+      const midnight = new Date();
+      midnight.setHours(0, 0, 0, 0);
+      const ts = Math.floor(midnight.getTime() / 1000) - d * day + hour * 3600 + k * 200;
+      if (ts > now) continue;
+      out.push({ trackId: id, ts, secs: t.duration * (0.6 + rnd() * 0.4) });
+    }
+  }
+  return out.sort((a, b) => a.ts - b.ts);
+}
+let plays: Play[] | null = null;
+
+const DEMO_LRC = `[00:00.50]Ventanas abiertas, luz de tarde
+[00:05.20]El café se enfría sin prisa
+[00:10.10]Tu voz en la radio, suena a casa
+[00:15.40]Y el reloj se olvida de contar
+[00:21.00]
+[00:22.30]Luz de tarde, quédate un poco más
+[00:27.80]Pinta de naranja esta ciudad
+[00:33.10]Luz de tarde, no te vayas ya
+[00:38.60]Que la noche puede esperar
+[00:44.00]
+[00:45.20]Las calles se llenan de bicicletas
+[00:50.40]Y el mar se acerca sin hacer ruido
+[00:55.70]Guardo este momento en el bolsillo
+[01:01.00]Para cuando vuelva el frío
+[01:06.30]
+[01:07.50]Luz de tarde, quédate un poco más
+[01:13.00]Pinta de naranja esta ciudad
+[01:18.30]Luz de tarde, no te vayas ya
+[01:23.80]Que la noche puede esperar`;
 
 export async function demoInvoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   const r = (v: unknown) => v as T;
@@ -73,6 +121,20 @@ export async function demoInvoke<T>(cmd: string, args: Record<string, unknown> =
       return r(playlists);
     case "playlist_tracks":
       return r(playlistIds[args.id as number] ?? []);
+    case "get_plays": {
+      plays ??= fakePlays();
+      const since = (args.since as number) ?? 0;
+      return r(plays.filter((p) => p.ts >= since));
+    }
+    case "get_lyrics": {
+      const t = demoTracks[(args.id as number) - 1];
+      if (t?.title === "Luz de Tarde") return r({ synced: DEMO_LRC, plain: null, source: "lrclib" });
+      return r(null);
+    }
+    case "search_covers":
+      return r([]);
+    case "remote_start":
+      return r({ url: "http://192.168.1.24:8642/?t=3f9a1c2e", token: "3f9a1c2e" });
     default:
       return r(null);
   }

@@ -5,9 +5,12 @@
   import Cover from "../Cover.svelte";
   import Icon from "../Icon.svelte";
   import { mixer } from "./engine.svelte";
+  import { compatible, keyName } from "./keys";
 
   let q = $state("");
-  let sort = $state<"title" | "artist" | "bpm">("artist");
+  let sort = $state<"title" | "artist" | "bpm" | "key">("artist");
+  /** Tonalidad del deck que está sonando, para marcar canciones que combinan. */
+  const liveKey = $derived(mixer.a.playing ? mixer.a.key : mixer.b.playing ? mixer.b.key : (mixer.a.key ?? mixer.b.key));
 
   const words = $derived(norm(q).split(/\s+/).filter(Boolean));
   const list = $derived.by(() => {
@@ -19,6 +22,8 @@
       : [...library.tracks];
     if (sort === "title") l.sort((a, b) => a.title.localeCompare(b.title, "es"));
     else if (sort === "bpm") l.sort((a, b) => (a.bpm ?? 999) - (b.bpm ?? 999));
+    else if (sort === "key")
+      l.sort((a, b) => Number(compatible(b.musicKey, liveKey)) - Number(compatible(a.musicKey, liveKey)) || (parseInt(a.musicKey ?? "99") - parseInt(b.musicKey ?? "99")));
     return l.slice(0, 400);
   });
 
@@ -40,6 +45,7 @@
       <button class:on={sort === "artist"} onclick={() => (sort = "artist")}>{tr("browser.artist")}</button>
       <button class:on={sort === "title"} onclick={() => (sort = "title")}>{tr("browser.title")}</button>
       <button class:on={sort === "bpm"} onclick={() => (sort = "bpm")}>BPM</button>
+      <button class:on={sort === "key"} onclick={() => (sort = "key")} title={tr("browser.keySortTitle")}>{tr("dj.key")}</button>
     </div>
   </div>
   <div class="rows">
@@ -51,6 +57,7 @@
         <span class="t">{t.title}</span>
         <span class="a">{t.artist}</span>
         <span class="n">{t.bpm ? t.bpm.toFixed(1) : "—"}</span>
+        <span class="n k" class:match={compatible(t.musicKey, liveKey)} title={keyName(t.musicKey)}>{t.musicKey ?? "—"}</span>
         <span class="n">{fmtTime(t.duration)}</span>
         <button class="load" class:on={inA} onclick={() => mixer.a.load(t)} title={tr("browser.loadA")}>A</button>
         <button class="load" class:on={inB} onclick={() => mixer.b.load(t)} title={tr("browser.loadB")}>B</button>
@@ -119,7 +126,7 @@
   }
   .row {
     display: grid;
-    grid-template-columns: 32px minmax(0, 3fr) minmax(0, 2fr) 52px 48px 28px 28px;
+    grid-template-columns: 32px minmax(0, 3fr) minmax(0, 2fr) 52px 40px 48px 28px 28px;
     align-items: center;
     gap: 12px;
     padding: 4px 8px;
@@ -167,5 +174,9 @@
     color: var(--muted);
     padding: 16px;
     font-size: 13px;
+  }
+  .k.match {
+    color: var(--accent);
+    font-weight: 700;
   }
 </style>

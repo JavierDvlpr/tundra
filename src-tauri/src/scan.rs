@@ -47,6 +47,7 @@ struct Meta {
     genre: Option<String>,
     duration: f64,
     cover: Option<String>,
+    replay_gain: Option<f64>,
 }
 
 fn mtime(path: &Path) -> i64 {
@@ -104,6 +105,7 @@ fn read_meta(
 
     let (mut title, mut artist, mut album, mut album_artist) = (None, None, None, None);
     let (mut track_no, mut disc_no, mut year, mut genre) = (None, None, None, None);
+    let mut replay_gain = None;
     if let Some(t) = tag {
         title = clean(t.title());
         artist = clean(t.artist());
@@ -116,6 +118,11 @@ fn read_meta(
             .get_string(&ItemKey::RecordingDate)
             .or_else(|| t.get_string(&ItemKey::Year))
             .and_then(parse_year);
+        // "−6.48 dB" → -6.48
+        replay_gain = t.get_string(&ItemKey::ReplayGainTrackGain).and_then(|g| {
+            let n: String = g.replace('\u{2212}', "-").chars().filter(|c| c.is_ascii_digit() || *c == '.' || *c == '-' || *c == '+').collect();
+            n.parse::<f64>().ok()
+        });
     }
 
     let artist = artist.unwrap_or_else(|| UNKNOWN_ARTIST.into());
@@ -165,6 +172,7 @@ fn read_meta(
         genre,
         duration,
         cover,
+        replay_gain,
     })
 }
 
@@ -223,16 +231,17 @@ pub fn scan(
     for (path, mt, m) in &pending {
         tx.execute(
             "INSERT INTO tracks (path, mtime, title, artist, album, album_artist, track_no, disc_no,
-                                 year, genre, duration, cover, added)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                                 year, genre, duration, cover, added, replay_gain)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT(path) DO UPDATE SET
                 mtime = excluded.mtime, title = excluded.title, artist = excluded.artist,
                 album = excluded.album, album_artist = excluded.album_artist,
                 track_no = excluded.track_no, disc_no = excluded.disc_no, year = excluded.year,
-                genre = excluded.genre, duration = excluded.duration, cover = excluded.cover",
+                genre = excluded.genre, duration = excluded.duration, cover = excluded.cover,
+                replay_gain = excluded.replay_gain",
             params![
                 path, mt, m.title, m.artist, m.album, m.album_artist, m.track_no, m.disc_no,
-                m.year, m.genre, m.duration, m.cover, now
+                m.year, m.genre, m.duration, m.cover, now, m.replay_gain
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -245,4 +254,37 @@ pub fn scan(
     tx.commit().map_err(|e| e.to_string())?;
 
     Ok(ScanResult { total, added, updated, removed: removed_paths.len() })
+}
+
+/// Vuelve a leer un solo archivo (después de editar sus etiquetas o su carátula).
+pub fn rescan_one(db: &Mutex<Connection>, path: &str, covers_dir: &Path) -> Result<(), String> {
+    let file = Path::new(path);
+    // Borrar la carátula en caché de ese álbum para que se vuelva a extraer.
+    {
+        let conn = db.lock().map_err(|e| e.to_string())?;
+        let old: Option<String> = conn
+            .query_row("SELECT cover FROM tracks WHERE path = ?1", [path], |r| r.get(0))
+            .ok()
+            .flatten();
+        if let Some(c) = old {
+            if Path::new(&c).starts_with(covers_dir) {
+                let _ = std::fs::remove_file(&c);
+            }
+        }
+    }
+    let mut cache = HashMap::new();
+    let m = read_meta(file, covers_dir, &mut cache).ok_or("No se pudo leer el archivo")?;
+    let conn = db.lock().map_err(|e| e.to_string())?;
+    conn.execute(
+        "UPDATE tracks SET mtime = ?2, title = ?3, artist = ?4, album = ?5, album_artist = ?6,
+            track_no = ?7, disc_no = ?8, year = ?9, genre = ?10, duration = ?11, cover = ?12,
+            replay_gain = ?13
+         WHERE path = ?1",
+        params![
+            path, mtime(file), m.title, m.artist, m.album, m.album_artist, m.track_no, m.disc_no,
+            m.year, m.genre, m.duration, m.cover, m.replay_gain
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
 }

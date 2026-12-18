@@ -60,6 +60,26 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
              ALTER TABLE tracks ADD COLUMN beat_offset REAL;",
         )?;
     }
+    if !cols.iter().any(|c| c == "music_key") {
+        conn.execute_batch(
+            "ALTER TABLE tracks ADD COLUMN music_key TEXT;
+             ALTER TABLE tracks ADD COLUMN replay_gain REAL;",
+        )?;
+    }
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS plays (
+            track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+            ts       INTEGER NOT NULL,
+            secs     REAL NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS idx_plays_ts ON plays(ts);
+         CREATE TABLE IF NOT EXISTS lyrics (
+            track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+            synced   TEXT,
+            plain    TEXT,
+            source   TEXT NOT NULL
+         );",
+    )?;
     Ok(())
 }
 
@@ -112,6 +132,8 @@ pub struct Track {
     pub added: i64,
     pub bpm: Option<f64>,
     pub beat_offset: Option<f64>,
+    pub music_key: Option<String>,
+    pub replay_gain: Option<f64>,
 }
 
 fn track_from_row(r: &Row) -> rusqlite::Result<Track> {
@@ -131,6 +153,8 @@ fn track_from_row(r: &Row) -> rusqlite::Result<Track> {
         added: r.get("added")?,
         bpm: r.get("bpm")?,
         beat_offset: r.get("beat_offset")?,
+        music_key: r.get("music_key")?,
+        replay_gain: r.get("replay_gain")?,
     })
 }
 
@@ -224,4 +248,73 @@ pub fn remove_from_playlist(conn: &mut Connection, id: i64, index: i64) -> rusql
         pos += 1;
     }
     tx.commit()
+}
+
+pub fn track(conn: &Connection, id: i64) -> rusqlite::Result<Track> {
+    conn.query_row("SELECT * FROM tracks WHERE id = ?1", [id], track_from_row)
+}
+
+pub fn set_key(conn: &Connection, id: i64, key: &str) -> rusqlite::Result<()> {
+    conn.execute("UPDATE tracks SET music_key = ?1 WHERE id = ?2", params![key, id])?;
+    Ok(())
+}
+
+// ---------- Historial ----------
+
+pub fn record_play(conn: &Connection, id: i64, secs: f64) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO plays (track_id, ts, secs) VALUES (?1, ?2, ?3)",
+        params![id, now(), secs],
+    )?;
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Play {
+    pub track_id: i64,
+    pub ts: i64,
+    pub secs: f64,
+}
+
+/// Todas las reproducciones desde `since` (segundos Unix). 0 = todas.
+pub fn plays_since(conn: &Connection, since: i64) -> rusqlite::Result<Vec<Play>> {
+    let mut stmt = conn.prepare("SELECT track_id, ts, secs FROM plays WHERE ts >= ?1 ORDER BY ts")?;
+    let rows = stmt.query_map([since], |r| {
+        Ok(Play { track_id: r.get(0)?, ts: r.get(1)?, secs: r.get(2)? })
+    })?;
+    rows.collect()
+}
+
+// ---------- Letras ----------
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Lyrics {
+    pub synced: Option<String>,
+    pub plain: Option<String>,
+    pub source: String,
+}
+
+pub fn get_lyrics(conn: &Connection, id: i64) -> rusqlite::Result<Option<Lyrics>> {
+    conn.query_row(
+        "SELECT synced, plain, source FROM lyrics WHERE track_id = ?1",
+        [id],
+        |r| Ok(Lyrics { synced: r.get(0)?, plain: r.get(1)?, source: r.get(2)? }),
+    )
+    .optional()
+}
+
+pub fn set_lyrics(conn: &Connection, id: i64, l: &Lyrics) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO lyrics (track_id, synced, plain, source) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(track_id) DO UPDATE SET synced = excluded.synced, plain = excluded.plain, source = excluded.source",
+        params![id, l.synced, l.plain, l.source],
+    )?;
+    Ok(())
+}
+
+pub fn set_replay_gain(conn: &Connection, id: i64, db: f64) -> rusqlite::Result<()> {
+    conn.execute("UPDATE tracks SET replay_gain = ?1 WHERE id = ?2", params![db, id])?;
+    Ok(())
 }

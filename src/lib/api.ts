@@ -20,6 +20,43 @@ export interface Track {
   added: number;
   bpm: number | null;
   beatOffset: number | null;
+  musicKey: string | null;
+  replayGain: number | null;
+}
+
+export interface Play {
+  trackId: number;
+  ts: number;
+  secs: number;
+}
+
+export interface Lyrics {
+  synced: string | null;
+  plain: string | null;
+  source: "lrc" | "tag" | "lrclib" | "instrumental";
+}
+
+export interface TagEdit {
+  title: string;
+  artist: string;
+  album: string;
+  albumArtist: string;
+  year: number | null;
+  genre: string;
+  trackNo: number | null;
+}
+
+export interface CoverHit {
+  url: string;
+  thumb: string;
+  title: string;
+  artist: string;
+  year: string | null;
+}
+
+export interface RemoteInfo {
+  url: string;
+  token: string;
 }
 
 export interface Playlist {
@@ -55,6 +92,30 @@ export const api = {
     invoke<void>("add_to_playlist", { id, trackIds }),
   removeFromPlaylist: (id: number, index: number) =>
     invoke<void>("remove_from_playlist", { id, index }),
+  setKey: (id: number, key: string) => invoke<void>("set_key", { id, key }),
+  setReplayGain: (id: number, gain: number) => invoke<void>("set_replay_gain", { id, gain }),
+  recordPlay: (id: number, secs: number) => invoke<void>("record_play", { id, secs }),
+  plays: (since = 0) => invoke<Play[]>("get_plays", { since }),
+  lyrics: (id: number, online: boolean, refresh = false) =>
+    invoke<Lyrics | null>("get_lyrics", { id, online, refresh }),
+  editTags: (id: number, tags: TagEdit) => invoke<void>("edit_tags", { id, tags }),
+  searchCovers: (artist: string, album: string) => invoke<CoverHit[]>("search_covers", { artist, album }),
+  setCover: (ids: number[], source: string) => invoke<void>("set_cover", { ids, source }),
+  /** Guarda bytes en una ruta elegida por el usuario. */
+  saveFile: (path: string, data: Uint8Array) =>
+    DEMO ? Promise.resolve() : tauriInvoke<void>("save_file", data, { headers: { "x-path": encodeURIComponent(path) } }),
+  recStart: (path: string, sampleRate: number, channels: number) =>
+    invoke<void>("rec_start", { path, sampleRate, channels }),
+  recAppend: (data: Uint8Array) => (DEMO ? Promise.resolve() : tauriInvoke<void>("rec_append", data)),
+  recStop: () => invoke<number>("rec_stop"),
+  remoteStart: () => invoke<RemoteInfo>("remote_start"),
+  remoteStop: () => invoke<void>("remote_stop"),
+  remoteUpdate: (state: string, cover: string | null) => invoke<void>("remote_update", { state, cover }),
+  discordConnect: (appId: string) => invoke<void>("discord_connect", { appId }),
+  discordDisconnect: () => invoke<void>("discord_disconnect"),
+  discordUpdate: (a: { title: string; artist: string; album: string; start: number | null; end: number | null }) =>
+    invoke<void>("discord_update", a),
+  discordClear: () => invoke<void>("discord_clear"),
 };
 
 export const fileUrl = (path: string) => (DEMO || path.startsWith("data:") ? path : convertFileSrc(path));

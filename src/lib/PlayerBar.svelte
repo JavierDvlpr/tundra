@@ -8,6 +8,8 @@
   import Icon from "./Icon.svelte";
   import Slider from "./Slider.svelte";
   import EqPopover from "./EqPopover.svelte";
+  import { ui } from "./ui.svelte";
+  import { enterMini } from "./miniwindow";
 
   let { queueOpen = $bindable(false) }: { queueOpen?: boolean } = $props();
   let scrub = $state<number | null>(null);
@@ -66,6 +68,9 @@
   </div>
 
   <div class="right">
+    <button class="icon-btn" class:on={ui.lyrics} onclick={() => (ui.lyrics = !ui.lyrics)} disabled={!t} title={tr("player.lyrics")}>
+      <Icon name="lyrics" size={18} />
+    </button>
     <button class="icon-btn eq-toggle" class:on={eqOpen || eqOn} onclick={() => (eqOpen = !eqOpen)} title={tr("player.eq")}>
       <Icon name="sliders" size={18} />
     </button>
@@ -78,6 +83,9 @@
     <div class="vol">
       <Slider value={player.muted ? 0 : player.volume} oninput={(v) => player.setVolume(v)} onchange={(v) => player.setVolume(v)} />
     </div>
+    <button class="icon-btn" onclick={enterMini} title={tr("player.mini")}>
+      <Icon name="mini" size={18} />
+    </button>
   </div>
 </footer>
 <EqPopover bind:open={eqOpen} />

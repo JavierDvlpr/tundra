@@ -7,6 +7,7 @@
   import { mixer, type Deck } from "./engine.svelte";
   import { HOT_COLORS } from "./colors";
   import Overview from "./Overview.svelte";
+  import { compatible, keyName } from "./keys";
 
   let { deck }: { deck: Deck } = $props();
   const other = $derived(mixer.other(deck));
@@ -36,6 +37,10 @@
     {:else}
       <div class="txt"><span class="artist">{tr("dj.loadHint")}</span></div>
     {/if}
+    <div class="bpm key" class:match={compatible(deck.key, other.key)} title={deck.key ? `${keyName(deck.key)} · ${compatible(deck.key, other.key) ? tr("dj.keyMatch") : tr("dj.keyTitle")}` : tr("dj.keyTitle")}>
+      <b>{deck.key ?? "—"}</b>
+      <span>{deck.key ? keyName(deck.key) : tr("dj.key")}</span>
+    </div>
     <div class="bpm">
       <b>{live ? live.toFixed(1) : "—"}</b>
       <span>BPM</span>
@@ -79,6 +84,15 @@
             <button class:on={deck.loop?.beats === n} disabled={!deck.waves} onclick={() => deck.autoLoop(n)}>{n}</button>
           {/each}
         </div>
+      </div>
+
+      <div class="extras">
+        <button class:on={deck.keylock} onclick={() => deck.setKeylock(!deck.keylock)} title={tr("dj.keylockTitle")}>
+          <Icon name="key" size={13} /> {tr("dj.keylock")}
+        </button>
+        <button class:on={deck.pfl} onclick={() => deck.setPfl(!deck.pfl)} title={tr("dj.pflTitle")}>
+          <Icon name="headphones" size={13} /> {tr("dj.pfl")}
+        </button>
       </div>
 
       <div class="transport">
@@ -166,6 +180,37 @@
     flex-direction: column;
     align-items: flex-end;
     line-height: 1.1;
+  }
+  .key b {
+    font-size: 17px;
+  }
+  .key.match b {
+    color: var(--accent);
+  }
+  .extras {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .extras button {
+    height: 28px;
+    border-radius: 6px;
+    background: var(--hover);
+    font-weight: 700;
+    font-size: 11.5px;
+    color: var(--text-2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .extras button:hover {
+    background: var(--active);
+    color: var(--text);
+  }
+  .extras button.on {
+    background: var(--accent);
+    color: var(--bg);
   }
   .bpm b {
     font-size: 22px;

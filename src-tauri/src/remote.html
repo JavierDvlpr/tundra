@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#121418" />
+<title>Tundra</title>
+<style>
+  :root { --bg:#121418; --surface:#1a1d23; --text:#e6eaee; --text2:#a6b1bc; --accent:#8e9daa; --line:#2a2f37; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+    font-family: -apple-system, "Segoe UI", Roboto, system-ui, sans-serif; }
+  main { min-height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:22px; padding:28px 24px calc(28px + env(safe-area-inset-bottom)); max-width:460px; margin:0 auto; }
+  .bg { position:fixed; inset:0; background-size:cover; background-position:center; filter:blur(60px) saturate(1.3);
+    opacity:.35; transform:scale(1.2); z-index:-1; transition:background-image .4s; }
+  .cover { width:100%; aspect-ratio:1; border-radius:14px; background:var(--surface) center/cover no-repeat;
+    box-shadow:0 18px 50px rgba(0,0,0,.5); display:grid; place-items:center; color:var(--text2); font-size:56px; }
+  .meta { width:100%; text-align:left; }
+  h1 { font-size:22px; margin:0 0 4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  p { margin:0; color:var(--text2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bar { width:100%; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .times { display:flex; justify-content:space-between; font-size:12px; color:var(--text2); font-variant-numeric:tabular-nums; }
+  .controls { display:flex; align-items:center; justify-content:center; gap:34px; }
+  button { background:none; border:0; color:var(--text); padding:0; cursor:pointer; }
+  .play { width:72px; height:72px; border-radius:50%; background:var(--text); color:var(--bg); display:grid; place-items:center; }
+  svg { display:block; }
+  .vol { width:100%; display:flex; align-items:center; gap:12px; color:var(--text2); }
+  .brand { font-size:12px; color:var(--text2); letter-spacing:.08em; text-transform:uppercase; }
+  .off { color:var(--text2); text-align:center; }
+</style>
+</head>
+<body>
+<div class="bg" id="bg"></div>
+<main>
+  <div class="brand">Tundra</div>
+  <div class="cover" id="cover">♪</div>
+  <div class="meta"><h1 id="title">—</h1><p id="artist"></p></div>
+  <div class="bar">
+    <input id="seek" type="range" min="0" max="1" step="0.1" value="0" />
+    <div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div>
+  </div>
+  <div class="controls">
+    <button onclick="cmd('prev')" aria-label="Anterior"><svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor"><path d="M19 5.2v13.6a.8.8 0 0 1-1.24.67L7.5 12.7a.8.8 0 0 1 0-1.4l10.26-6.77A.8.8 0 0 1 19 5.2z"/><rect x="4" y="5" width="2" height="14" rx="1"/></svg></button>
+    <button class="play" onclick="cmd('toggle')" aria-label="Play/Pausa"><svg id="pp" width="30" height="30" viewBox="0 0 24 24" fill="currentColor"></svg></button>
+    <button onclick="cmd('next')" aria-label="Siguiente"><svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor"><path d="M5 5.2v13.6a.8.8 0 0 0 1.24.67L16.5 12.7a.8.8 0 0 0 0-1.4L6.24 4.53A.8.8 0 0 0 5 5.2z"/><rect x="18" y="5" width="2" height="14" rx="1"/></svg></button>
+  </div>
+  <div class="vol">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
+    <input id="vol" type="range" min="0" max="1" step="0.01" value="0.8" />
+  </div>
+</main>
+<script>
+  const t = new URLSearchParams(location.search).get("t");
+  const $ = (id) => document.getElementById(id);
+  const PLAY = '<path d="M7 4.6v14.8a1 1 0 0 0 1.52.85l11.9-7.4a1 1 0 0 0 0-1.7L8.52 3.75A1 1 0 0 0 7 4.6z"/>';
+  const PAUSE = '<rect x="6" y="4" width="4" height="16" rx="1.2"/><rect x="14" y="4" width="4" height="16" rx="1.2"/>';
+  const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+  let dragging = false, coverKey = "", lastVolSent = 0;
+  function cmd(c, v) { fetch(`/cmd?t=${t}&c=${c}` + (v != null ? `&v=${v}` : ""), { method: "POST" }); }
+  $("seek").addEventListener("input", () => (dragging = true));
+  $("seek").addEventListener("change", (e) => { dragging = false; cmd("seek", e.target.value); });
+  $("vol").addEventListener("input", (e) => { const now = Date.now(); if (now - lastVolSent > 80) { lastVolSent = now; cmd("volume", e.target.value); } });
+  $("vol").addEventListener("change", (e) => cmd("volume", e.target.value));
+  async function poll() {
+    try {
+      const s = await (await fetch(`/state?t=${t}`, { cache: "no-store" })).json();
+      if (s.theme) for (const [k, v] of Object.entries(s.theme)) document.documentElement.style.setProperty(k, v);
+      $("title").textContent = s.title || "—";
+      $("artist").textContent = s.artist || "";
+      $("pp").innerHTML = s.playing ? PAUSE : PLAY;
+      $("seek").max = s.duration || 1;
+      if (!dragging) $("seek").value = s.time || 0;
+      $("cur").textContent = fmt(s.time); $("dur").textContent = fmt(s.duration);
+      if (document.activeElement !== $("vol") && s.volume != null) $("vol").value = s.volume;
+      const key = s.coverKey || "";
+      if (key !== coverKey) {
+        coverKey = key;
+        const url = key ? `/cover?t=${t}&k=${encodeURIComponent(key)}` : "";
+        $("cover").style.backgroundImage = url ? `url("${url}")` : "";
+        $("cover").textContent = url ? "" : "♪";
+        $("bg").style.backgroundImage = url ? `url("${url}")` : "";
+      }
+    } catch {}
+    setTimeout(poll, 1000);
+  }
+  poll();
+</script>
+</body>
+</html>

@@ -23,6 +23,10 @@
 - Scans a folder of MP3, FLAC, M4A/AAC, OGG, OPUS and WAV files and reads their tags and cover art
 - Browse by songs, albums and artists, with instant search that ignores accents
 - Only new or changed files are re-read, so opening the app is fast even with big libraries
+- Watches the folder: songs you add, change or delete show up on their own
+- Edit tags (title, artist, album, year, genre…) for one song or a whole album; changes are written into the files
+- Find missing cover art on MusicBrainz / Cover Art Archive, or pick an image from your PC
+- Smart lists that build themselves: most played, recently played, added this month, forgotten favorites, never played, high energy and chill
 
 **Playback**
 - Queue with *play next* and *add to queue*, shuffle and repeat (all / one)
@@ -30,16 +34,31 @@
 - 3-band equalizer (bass, mid, treble) with presets
 - Media keys and the Windows "now playing" panel, with cover art
 - Remembers your queue, song and position between sessions
+- Crossfade (0–12 s) or gapless playback between songs
+- Volume normalization: uses ReplayGain tags, or measures loudness itself the first time a song plays
+- Synced lyrics in a karaoke-style view: from `.lrc` files, embedded tags or [LRCLIB](https://lrclib.net)
+- Mini player that stays on top of other windows
 
 **DJ mode**
 - Two decks with colored 3-band waveforms (lows, mids and highs)
 - Automatic BPM and beat-grid detection, **SYNC** to match tempo and phase
 - CUE, 4 hot cues, beat loops (1–16), pitch (±8 / ±16 / ±50 %) and nudge
 - Mixer with trim, 3-band EQ with kill switches, filter, beat-synced echo, channel faders, level meters and a crossfader
+- Key detection in Camelot notation, with matching keys highlighted in the track list
+- Keylock: change tempo without changing pitch
+- Headphone cue (PFL) on a second audio output, with a cue/mix blend
+- Record your mix to a WAV file
+- MIDI controllers with *MIDI learn*: press "Assign" and move a knob
 - A built-in step-by-step guide for first-time DJs
+
+**Stats and extras**
+- Your own "Wrapped": minutes listened, top songs, artists and albums, streaks and listening hours, with a shareable image
+- Control Tundra from your phone's browser on the same Wi-Fi (scan a QR code, nothing to install)
+- Discord Rich Presence: show what you're listening to (bring your own Discord application ID)
 
 **Look and feel**
 - 11 themes plus *Automatic*: Ice, Ice Night, Black, White, Purple, Lavender, Blue, Green, Sunset, Neon and Pink
+- Optional accent color taken from the cover that's playing
 - English and Spanish interface
 
 <p align="center">
@@ -50,6 +69,10 @@
   <tr>
     <td><img src="docs/screenshots/album.png" alt="Album view, Sunset theme" /></td>
     <td><img src="docs/screenshots/playlist.png" alt="Playlist with the queue open, Purple theme" /></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/stats.png" alt="Listening stats, Green theme" /></td>
+    <td><img src="docs/screenshots/lyrics.png" alt="Synced lyrics with cover colors, Pink theme" /></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/themes-black.png" alt="Artist view, Black theme" /></td>
@@ -71,6 +94,8 @@ Get the installer for your system from the [Releases](../../releases) page.
 | Player | `Space` | Play / pause |
 | Player | `Ctrl + ← / →` | Previous / next song |
 | Player | `Ctrl + F` | Search |
+| Player | `Ctrl + L` | Lyrics |
+| Player | `Ctrl + M` / `Esc` | Mini player / back to full window |
 | Player | `Alt + ← / →`, mouse back/forward | Navigate back / forward |
 | DJ mode | `Z` / `X` | Play / cue deck A |
 | DJ mode | `M` / `N` | Play / cue deck B |

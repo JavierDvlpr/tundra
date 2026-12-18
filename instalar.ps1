@@ -1,5 +1,5 @@
 ﻿# Instala (o actualiza) Tundra con el último instalador compilado.
-$setup = Join-Path $PSScriptRoot "src-tauri\target\release\bundle\nsis\Tundra_0.1.0_x64-setup.exe"
+$setup = Join-Path $PSScriptRoot "src-tauri\target\release\bundle\nsis\Tundra_0.2.0_x64-setup.exe"
 if (-not (Test-Path $setup)) { Write-Host "No encuentro el instalador. Compila primero con: npx tauri build"; exit 1 }
 
 while (Get-Process tundra -ErrorAction SilentlyContinue) {

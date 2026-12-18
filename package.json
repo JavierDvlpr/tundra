@@ -1,7 +1,7 @@
 {
   "name": "tundra",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -21,7 +21,8 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
-    "@tauri-apps/plugin-dialog": "^2.9.0"
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "qrcode-generator": "^2.0.4"
   },
   "description": "A local music player with a DJ mode, built with Tauri and Svelte",
   "license": "MIT"

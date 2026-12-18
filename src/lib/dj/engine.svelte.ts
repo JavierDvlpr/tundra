@@ -56,6 +56,12 @@ export class Deck {
   duration = $state(0);
   bpm = $state<number | null>(null);
   grid = $state(0);
+  /** Tonalidad en Camelot ("8A"). */
+  key = $state<string | null>(null);
+  /** Mantener el tono al cambiar el tempo. */
+  keylock = $state(false);
+  /** Escuchar este deck por los audífonos de pre-escucha. */
+  pfl = $state(false);
 
   playing = $state(false);
   position = $state(0);
@@ -78,7 +84,9 @@ export class Deck {
   private source: AudioBufferSourceNode | null = null;
   private anchorCtx = 0;
   private anchorPos = 0;
+  private shifter: AudioWorkletNode | null = null;
   private nodes!: {
+    pfl: GainNode;
     trim: GainNode;
     eq: Eq3;
     filter: BiquadFilterNode;
@@ -95,7 +103,7 @@ export class Deck {
   }
 
   /** Crea la cadena: fuente → trim → EQ → filtro → (eco) → fader → crossfader → master. */
-  connect(bus: AudioNode) {
+  connect(bus: AudioNode, cueBus: AudioNode) {
     const ctx = audioCtx();
     const trim = ctx.createGain();
     const eq = makeEq3(ctx, { low: 150, mid: 1000, high: 4000 });
@@ -120,8 +128,12 @@ export class Deck {
     delay.connect(wet).connect(fader);
     fader.connect(meter);
     fader.connect(xfade).connect(bus);
+    // Pre-escucha: después del EQ y del filtro, antes del fader (como en una consola).
+    const pfl = ctx.createGain();
+    pfl.gain.value = 0;
+    filter.connect(pfl).connect(cueBus);
 
-    this.nodes = { trim, eq, filter, delay, feedback, wet, fader, xfade, meter };
+    this.nodes = { pfl, trim, eq, filter, delay, feedback, wet, fader, xfade, meter };
     this.applyAll();
   }
 
@@ -152,6 +164,7 @@ export class Deck {
     this.loop = null;
     this.bpm = t.bpm;
     this.grid = t.beatOffset ?? 0;
+    this.key = t.musicKey;
     this.duration = t.duration;
     try {
       const ctx = audioCtx();
@@ -176,6 +189,13 @@ export class Deck {
           api.setBpm(t.id, r.bpm, r.offset).catch(() => {});
           t.bpm = r.bpm;
           t.beatOffset = r.offset;
+        }
+      }
+      if (r.key) {
+        this.key = r.key;
+        if (r.key !== t.musicKey) {
+          api.setKey(t.id, r.key).catch(() => {});
+          t.musicKey = r.key;
         }
       }
       this.restoreCues();
@@ -294,6 +314,7 @@ export class Deck {
     this.pitch = Math.max(-this.range, Math.min(this.range, Math.round(p * 100) / 100));
     this.source?.playbackRate.setValueAtTime(this.rate, audioCtx().currentTime);
     this.applyEcho();
+    this.applyKeylock();
   }
 
   setRange(r: number) {
@@ -306,6 +327,7 @@ export class Deck {
     this.reanchor();
     this.nudge = n;
     this.source?.playbackRate.setValueAtTime(this.rate, audioCtx().currentTime);
+    this.applyKeylock();
   }
 
   /** Beat de la grilla más cercano hacia atrás. */
@@ -395,6 +417,36 @@ export class Deck {
     }
   }
 
+  // ---------- Keylock ----------
+
+  /** Mixer lo llama cuando ya cargó el procesador de keylock. */
+  attachShifter(node: AudioWorkletNode) {
+    this.shifter = node;
+    node.connect(this.nodes.eq.input);
+    this.setKeylock(this.keylock);
+  }
+
+  setKeylock(on: boolean) {
+    this.keylock = on;
+    if (!this.nodes || !this.shifter) return;
+    const { trim, eq } = this.nodes;
+    trim.disconnect();
+    trim.connect(on ? this.shifter : eq.input);
+    this.applyKeylock();
+  }
+
+  /** Con keylock, el tono se corrige en la proporción inversa a la velocidad. */
+  private applyKeylock() {
+    const ratio = this.shifter?.parameters.get("ratio");
+    if (!ratio) return;
+    ratio.setValueAtTime(this.keylock ? 1 / this.rate : 1, audioCtx().currentTime);
+  }
+
+  setPfl(on: boolean) {
+    this.pfl = on;
+    this.nodes?.pfl.gain.setTargetAtTime(on ? 1 : 0, audioCtx().currentTime, 0.01);
+  }
+
   // ---------- Mezclador ----------
 
   setTrim(db: number) {
@@ -470,6 +522,20 @@ class Mixer {
   b = new Deck("B");
   crossfader = $state(0); // -1 = solo A, 1 = solo B
   master = $state(0.9);
+  /** 0 = audífonos solo con lo pre-escuchado, 1 = solo la salida principal. */
+  cueMix = $state(0.3);
+  cueDevice = $state("");
+  cueDevices = $state<{ id: string; label: string }[]>([]);
+  cueError = $state<string | null>(null);
+  recording = $state(false);
+  recSecs = $state(0);
+  private recBytes = 0;
+  private recNode: AudioWorkletNode | null = null;
+  private recQueue: Promise<void> = Promise.resolve();
+  private cuePflGain: GainNode | null = null;
+  private cueMasterGain: GainNode | null = null;
+  private cueEl: HTMLAudioElement | null = null;
+  private cueStream: MediaStreamAudioDestinationNode | null = null;
   private masterGain: GainNode | null = null;
   masterMeter: AnalyserNode | null = null;
   private raf = 0;
@@ -499,10 +565,125 @@ class Mixer {
     limiter.connect(ctx.destination);
     this.masterGain = master;
     this.masterMeter = meter;
-    this.a.connect(bus);
-    this.b.connect(bus);
+
+    // Audífonos: mezcla de lo pre-escuchado (PFL) y la salida principal, hacia otra salida de audio.
+    const cueBus = ctx.createGain();
+    this.cuePflGain = ctx.createGain();
+    this.cueMasterGain = ctx.createGain();
+    this.cueStream = ctx.createMediaStreamDestination();
+    cueBus.connect(this.cuePflGain).connect(this.cueStream);
+    limiter.connect(this.cueMasterGain).connect(this.cueStream);
+
+    this.a.connect(bus, cueBus);
+    this.b.connect(bus, cueBus);
     this.setMaster(this.master);
     this.setCrossfader(this.crossfader);
+    this.setCueMix(this.cueMix);
+    this.loadWorklets(limiter);
+  }
+
+  /** Carga los procesadores de keylock y grabación (archivos en /public/worklets). */
+  private async loadWorklets(limiter: AudioNode) {
+    const ctx = audioCtx();
+    try {
+      await Promise.all([ctx.audioWorklet.addModule("/worklets/pitch-shifter.js"), ctx.audioWorklet.addModule("/worklets/recorder.js")]);
+    } catch (e) {
+      console.warn("worklets", e);
+      return;
+    }
+    for (const d of [this.a, this.b]) {
+      d.attachShifter(new AudioWorkletNode(ctx, "pitch-shifter", { outputChannelCount: [2] }));
+    }
+    const rec = new AudioWorkletNode(ctx, "tundra-recorder", { numberOfOutputs: 1, outputChannelCount: [1] });
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    limiter.connect(rec).connect(mute).connect(ctx.destination);
+    rec.port.onmessage = (e) => {
+      if (e.data === "done") return;
+      const bytes = new Uint8Array(e.data as ArrayBuffer);
+      this.recBytes += bytes.length;
+      this.recSecs = this.recBytes / (ctx.sampleRate * 4);
+      this.recQueue = this.recQueue.then(() => api.recAppend(bytes)).catch(() => {});
+    };
+    this.recNode = rec;
+  }
+
+  // ---------- Audífonos de pre-escucha ----------
+
+  setCueMix(v: number) {
+    this.cueMix = v;
+    const t = audioCtx().currentTime;
+    this.cuePflGain?.gain.setTargetAtTime(Math.cos((v * Math.PI) / 2), t, 0.01);
+    this.cueMasterGain?.gain.setTargetAtTime(Math.sin((v * Math.PI) / 2), t, 0.01);
+  }
+
+  async listDevices(askNames = false) {
+    try {
+      if (askNames) {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        s.getTracks().forEach((tk) => tk.stop());
+      }
+      const all = await navigator.mediaDevices.enumerateDevices();
+      this.cueDevices = all
+        .filter((d) => d.kind === "audiooutput" && d.deviceId !== "communications")
+        .map((d, i) => ({ id: d.deviceId, label: d.label || `${tr("dj.output")} ${i + 1}` }));
+    } catch (e) {
+      this.cueError = String(e);
+    }
+  }
+
+  async setCueDevice(id: string) {
+    this.ensure();
+    this.cueDevice = id;
+    this.cueError = null;
+    if (!id) {
+      this.cueEl?.pause();
+      return;
+    }
+    if (!this.cueEl) {
+      this.cueEl = new Audio();
+      this.cueEl.srcObject = this.cueStream!.stream;
+    }
+    try {
+      await (this.cueEl as HTMLAudioElement & { setSinkId(id: string): Promise<void> }).setSinkId(id);
+      await this.cueEl.play();
+    } catch (e) {
+      this.cueError = String(e);
+      this.cueDevice = "";
+    }
+  }
+
+  // ---------- Grabar la mezcla ----------
+
+  get canRecord() {
+    return !!this.recNode;
+  }
+
+  async startRecording(path: string) {
+    if (!this.recNode || this.recording) return;
+    await api.recStart(path, audioCtx().sampleRate, 2);
+    this.recBytes = 0;
+    this.recSecs = 0;
+    this.recording = true;
+    this.recNode.port.postMessage("start");
+  }
+
+  async stopRecording(): Promise<number> {
+    if (!this.recNode || !this.recording) return 0;
+    const done = new Promise<void>((resolve) => {
+      const prev = this.recNode!.port.onmessage!;
+      this.recNode!.port.onmessage = (e) => {
+        if (e.data === "done") {
+          this.recNode!.port.onmessage = prev;
+          resolve();
+        } else prev.call(this.recNode!.port, e);
+      };
+    });
+    this.recNode.port.postMessage("stop");
+    await done;
+    await this.recQueue;
+    this.recording = false;
+    return api.recStop();
   }
 
   other(d: Deck) {

@@ -8,7 +8,10 @@ export type Route =
   | { name: "artists" }
   | { name: "artist"; artist: string }
   | { name: "playlist"; id: number }
-  | { name: "dj" };
+  | { name: "dj" }
+  | { name: "stats" }
+  | { name: "settings" }
+  | { name: "smart"; id: string };
 
 class Nav {
   route = $state<Route>({ name: "home" });

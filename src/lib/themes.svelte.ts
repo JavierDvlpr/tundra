@@ -98,6 +98,8 @@ class Themes {
   choice = $state<string>(localStorage.getItem(KEY) ?? "auto");
   private media = window.matchMedia("(prefers-color-scheme: dark)");
   systemDark = $state(this.media.matches);
+  /** Color de acento tomado de la carátula (opción "colores de la carátula"). */
+  coverAccent = $state<string | null>(null);
 
   active = $derived(
     this.choice === "auto"
@@ -119,6 +121,12 @@ class Themes {
     this.apply();
   }
 
+  setCoverAccent(c: string | null) {
+    if (c === this.coverAccent) return;
+    this.coverAccent = c;
+    this.apply();
+  }
+
   apply() {
     const t = this.active;
     const s = document.documentElement.style;
@@ -131,8 +139,8 @@ class Themes {
       "--text": t.text,
       "--text-2": t.text2,
       "--muted": t.muted,
-      "--accent": t.accent,
-      "--accent-strong": t.accentStrong,
+      "--accent": this.coverAccent ?? t.accent,
+      "--accent-strong": this.coverAccent ?? t.accentStrong,
       "--line": t.line,
       "--play-bg": t.playBg,
       "--play-fg": t.playFg,
