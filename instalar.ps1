@@ -3,7 +3,7 @@ $setup = Join-Path $PSScriptRoot "src-tauri\target\release\bundle\nsis\Tundra_0.
 if (-not (Test-Path $setup)) { Write-Host "No encuentro el instalador. Compila primero con: npx tauri build"; exit 1 }
 
 while (Get-Process tundra -ErrorAction SilentlyContinue) {
-    Write-Host "Tundra está abierto. Ciérralo para continuar..."
+    Write-Host "Tundra sigue abierto (si no ves la ventana, está junto al reloj: clic derecho > Salir de Tundra)..."
     Start-Sleep -Seconds 2
 }
 
