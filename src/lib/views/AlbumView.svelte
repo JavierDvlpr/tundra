@@ -13,7 +13,7 @@
 
 <div class="view">
   {#if album}
-    <DetailHeader kind={t("kind.album")} title={album.title} cover={album.cover} tracks={album.tracks}>
+    <DetailHeader kind={album.single ? t("kind.single") : t("kind.album")} title={album.title} cover={album.cover} tracks={album.tracks}>
       {#snippet meta()}
         <b class="link" role="link" tabindex="-1" onclick={() => nav.go({ name: "artist", artist: album.artist })} onkeydown={() => {}}>{album.artist}</b>
         {#if album.year}<span>· {album.year}</span>{/if}

@@ -12,6 +12,22 @@ export interface Album {
   cover: string | null;
   tracks: Track[];
   added: number;
+  /** Sencillo: una sola canción cuyo "álbum" es la propia canción (o termina en "- Single"). */
+  single: boolean;
+}
+
+const plain = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\((feat|ft|con|with)[^)]*\)/g, "")
+    .replace(/[^a-z0-9]/g, "");
+
+function isSingle(a: Album): boolean {
+  if (/\s[-–]\s*(single|sencillo)$/i.test(a.title)) return true;
+  if (a.tracks.length !== 1) return false;
+  return plain(a.title) === plain(a.tracks[0].title);
 }
 
 export interface Artist {
@@ -29,7 +45,7 @@ function groupAlbums(tracks: Track[]): Album[] {
     const key = albumKey(t);
     let a = map.get(key);
     if (!a) {
-      a = { key, title: t.album, artist: t.albumArtist, year: t.year, cover: t.cover, tracks: [], added: t.added };
+      a = { key, title: t.album, artist: t.albumArtist, year: t.year, cover: t.cover, tracks: [], added: t.added, single: false };
       map.set(key, a);
     }
     a.tracks.push(t);
@@ -37,7 +53,9 @@ function groupAlbums(tracks: Track[]): Album[] {
     a.year ??= t.year;
     a.added = Math.max(a.added, t.added);
   }
-  return [...map.values()].sort((a, b) => a.title.localeCompare(b.title, "es", { sensitivity: "base" }));
+  const out = [...map.values()];
+  for (const a of out) a.single = isSingle(a);
+  return out.sort((a, b) => a.title.localeCompare(b.title, "es", { sensitivity: "base" }));
 }
 
 function groupArtists(albums: Album[]): Artist[] {

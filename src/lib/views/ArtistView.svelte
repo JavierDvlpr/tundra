@@ -8,22 +8,34 @@
 
   let { artist: name }: { artist: string } = $props();
   const artist = $derived(library.artist(name));
+  const full = $derived(artist?.albums.filter((a) => !a.single) ?? []);
+  const singles = $derived(artist?.albums.filter((a) => a.single) ?? []);
 </script>
 
 <div class="view">
   {#if artist}
     <DetailHeader kind={t("kind.artist")} title={artist.name} cover={artist.cover} tracks={artist.tracks} round>
       {#snippet meta()}
-        <span>{t("count.albums", { n: artist.albums.length })} ·</span>
+        <span>{t("count.albums", { n: full.length })}{#if singles.length} · {t("count.singles", { n: singles.length })}{/if} ·</span>
       {/snippet}
     </DetailHeader>
 
-    <h2 class="section-title">{t("nav.albums")}</h2>
-    <div class="grid">
-      {#each artist.albums as a (a.key)}
-        <Card cover={a.cover} title={a.title} subtitle={a.year ? String(a.year) : t("kind.album")} tracks={a.tracks} onopen={() => nav.go({ name: "album", key: a.key })} />
-      {/each}
-    </div>
+    {#if full.length}
+      <h2 class="section-title">{t("nav.albums")}</h2>
+      <div class="grid">
+        {#each full as a (a.key)}
+          <Card cover={a.cover} title={a.title} subtitle={a.year ? String(a.year) : t("kind.album")} tracks={a.tracks} onopen={() => nav.go({ name: "album", key: a.key })} />
+        {/each}
+      </div>
+    {/if}
+    {#if singles.length}
+      <h2 class="section-title">{t("albums.singles")}</h2>
+      <div class="grid">
+        {#each singles as a (a.key)}
+          <Card cover={a.cover} title={a.title} subtitle={a.year ? String(a.year) : t("kind.single")} tracks={a.tracks} onopen={() => nav.go({ name: "album", key: a.key })} />
+        {/each}
+      </div>
+    {/if}
 
     <h2 class="section-title">{t("nav.songs")}</h2>
     <TrackList tracks={artist.tracks} />

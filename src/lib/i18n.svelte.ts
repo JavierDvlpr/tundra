@@ -528,6 +528,9 @@ const es = {
   "party.fullscreen": "Mostrar el código en grande",
   "party.firewall": "La primera vez, Windows puede preguntar por el firewall: permite el acceso en redes privadas.",
   "party.justNow": "ahora",
+  "albums.singles": "Sencillos",
+  "kind.single": "Sencillo",
+  "count.singles": (n: number) => `${n} ${n === 1 ? "sencillo" : "sencillos"}`,
 };
 
 type Dict = { [K in keyof typeof es]: (typeof es)[K] extends (n: number) => string ? (n: number) => string : string };
@@ -1059,6 +1062,9 @@ const en: Dict = {
   "party.fullscreen": "Show the code big",
   "party.firewall": "The first time, Windows may ask about the firewall: allow access on private networks.",
   "party.justNow": "just now",
+  "albums.singles": "Singles",
+  "kind.single": "Single",
+  "count.singles": (n: number) => `${n} ${n === 1 ? "single" : "singles"}`,
 };
 
 export type Lang = "es" | "en";
