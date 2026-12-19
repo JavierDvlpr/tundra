@@ -397,6 +397,23 @@
             <span class="hole"></span>
           </div>
           <span class="sheen"></span>
+          <!-- Brazo del tocadiscos: baja al disco al sonar y se levanta en pausa; avanza hacia el centro con la canción. -->
+          <svg class="arm" class:down={player.playing} viewBox="0 0 100 300" aria-hidden="true"
+            style:--deg={(6 + 12 * Math.min(1, player.time / Math.max(1, tr.duration))).toFixed(2) + "deg"}>
+            <defs>
+              <linearGradient id="arm-metal" x1="0" x2="1">
+                <stop offset="0" stop-color="#8d939b" /><stop offset=".45" stop-color="#f1f3f5" /><stop offset="1" stop-color="#6c7178" />
+              </linearGradient>
+            </defs>
+            <rect x="61" y="0" width="18" height="16" rx="3" fill="#2a2c30" stroke="#55595f" />
+            <circle cx="70" cy="30" r="17" fill="#1d1f22" stroke="#4a4e54" stroke-width="2" />
+            <circle cx="70" cy="30" r="8" fill="url(#arm-metal)" />
+            <path d="M70 30 L40 258" stroke="url(#arm-metal)" stroke-width="5" stroke-linecap="round" />
+            <g transform="rotate(-8 38 270)">
+              <rect x="29" y="256" width="18" height="30" rx="3" fill="#2b2d31" stroke="url(#arm-metal)" stroke-width="1.5" />
+              <rect x="35" y="284" width="6" height="6" rx="1" fill="#d9dde2" />
+            </g>
+          </svg>
         </div>
       {:else}
         <div class="art" style="transform: scale({1 + bass * 0.035})">
@@ -667,6 +684,24 @@
     pointer-events: none;
     background: conic-gradient(from 20deg, transparent 0 8%, rgba(255, 255, 255, 0.1) 12%, transparent 18% 52%, rgba(255, 255, 255, 0.07) 58%, transparent 64%);
     mask: radial-gradient(circle, transparent 21.5%, #000 22%);
+  }
+  .arm {
+    position: absolute;
+    top: -4%;
+    right: -14%;
+    width: 22%;
+    height: 75%;
+    overflow: visible;
+    pointer-events: none;
+    transform-origin: 70% 10%;
+    transform: rotate(-14deg);
+    filter: drop-shadow(14px 22px 10px rgba(0, 0, 0, 0.55));
+    transition: transform 0.9s cubic-bezier(0.45, 0, 0.2, 1), filter 0.9s;
+  }
+  .arm.down {
+    transform: rotate(var(--deg));
+    filter: drop-shadow(4px 7px 4px rgba(0, 0, 0, 0.6));
+    transition: transform 1.1s cubic-bezier(0.45, 0, 0.2, 1), filter 1.1s;
   }
   @keyframes spin {
     to {
