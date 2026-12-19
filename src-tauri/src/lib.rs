@@ -44,6 +44,21 @@ struct Settings {
 }
 
 #[tauri::command]
+fn music_labels(db: State<Db>, value: Option<String>) -> Result<String,String> {
+    let conn=db.0.lock().map_err(err)?;
+    if let Some(v)=value {
+        db::set_setting(&conn,"music_labels",&v).map_err(err)?;
+        return Ok(v)
+    }
+    Ok(db::get_setting(&conn,"music_labels").unwrap_or_else(||"{}".into()))
+}
+
+#[tauri::command]
+async fn genre_tags(artist:String,title:String,duration:f64)->Result<Vec<String>,String>{
+    blocking(move || tags::genre_tags(artist,title,duration)).await
+}
+
+#[tauri::command]
 fn get_settings(app: AppHandle, db: State<Db>) -> Result<Settings, String> {
     let conn = db.0.lock().map_err(err)?;
     Ok(Settings {
@@ -156,7 +171,8 @@ fn set_lyrics_offset(db: State<Db>, id: i64, ms: i64) -> Result<(), String> {
 #[tauri::command]
 fn save_lyrics(db: State<Db>, id: i64, text: String) -> Result<db::Lyrics, String> {
     let text = text.replace("\r\n", "\n").trim().to_string();
-    let synced = text.lines().any(|l| {
+    let ttml = text.contains("<tt ") || text.contains("<tt>") || text.contains("<tt:tt");
+    let synced = ttml || text.lines().any(|l| {
         let l = l.trim_start();
         l.starts_with('[') && l[1..].chars().next().is_some_and(|c| c.is_ascii_digit()) && l.contains(':')
     });
@@ -168,7 +184,7 @@ fn save_lyrics(db: State<Db>, id: i64, text: String) -> Result<db::Lyrics, Strin
     let conn = db.0.lock().map_err(err)?;
     db::set_lyrics(&conn, id, &l).map_err(err)?;
     db::set_lyrics_offset(&conn, id, 0).map_err(err)?;
-    if synced {
+    if synced && !ttml {
         if let Ok(t) = db::track(&conn, id) {
             let lrc = std::path::Path::new(&t.path).with_extension("lrc");
             let _ = std::fs::write(lrc, format!("{text}\n"));
@@ -548,6 +564,26 @@ fn app_version(app: AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
+#[tauri::command]
+async fn floating_lyrics(app: AppHandle, show: bool) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("lyrics") {
+        if show { window.show().map_err(err)?; } else { window.close().map_err(err)?; }
+    } else if show {
+        tauri::WebviewWindowBuilder::new(&app, "lyrics", tauri::WebviewUrl::App("index.html?overlay=lyrics".into()))
+            .title("Tundra · Lyrics")
+            .inner_size(620., 154.)
+            .min_inner_size(300., 108.)
+            .center()
+            .always_on_top(true)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .skip_taskbar(true)
+            .build().map_err(err)?;
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -579,6 +615,16 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                use tauri::Emitter;
+                if window.label() == "lyrics" {
+                    let _ = window.app_handle().emit_to("main", "lyrics-closed", ());
+                } else if window.label() == "main" {
+                    if let Some(overlay) = window.app_handle().get_webview_window("lyrics") {
+                        let _ = overlay.close();
+                    }
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" && window.app_handle().state::<tray::CloseToTray>().get() {
                     api.prevent_close();
@@ -587,6 +633,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            floating_lyrics,
+            music_labels, genre_tags,
             get_settings,
             set_music_dir,
             scan_library,

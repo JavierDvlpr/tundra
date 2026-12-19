@@ -5,7 +5,7 @@
 <h1 align="center">Tundra</h1>
 
 <p align="center">
-  Un reproductor de música local y limpio para tus propios archivos, con ecualizador, 11 temas y modo DJ de dos decks.<br/>
+  Un reproductor de música local y limpio para tus propios archivos, con ecualizador, 19 temas y modo DJ de dos decks.<br/>
   Sin cuentas, sin streaming, sin rastreo. Tu música se queda en tu computador.
 </p>
 
@@ -16,6 +16,15 @@
 <p align="center">
   <img src="docs/screenshots/home-es.png" alt="Pantalla de inicio de Tundra" />
 </p>
+
+## Personaliza Tundra
+
+Prueba [Noche polar](docs/examples/Noche-polar.json) en Apariencia o instala la lista [Pulso polar](docs/examples/Pulso-polar.json) en Ajustes → Biblioteca. Consulta la [guía de archivos comunitarios y karaoke](docs/COMMUNITY.md) para crear tus propias reglas.
+
+- Inicio recomienda canciones a partir del historial, favoritas y datos locales.
+- El análisis opcional calcula el tempo, la tonalidad y una estimación de energía. Omite pistas de más de 20 minutos.
+- En Ahora suena puedes elegir Aurora, Espectro u Órbita. En Modo DJ, Curvas permite ajustar el cruce y el intercambio de graves.
+- En Fiesta, los invitados pueden votar por las próximas 30 entradas de la cola, una vez por entrada y dirección IP. Karaoke resalta las palabras del archivo LRC o estima sus tiempos.
 
 ## Funciones
 
@@ -56,7 +65,8 @@
 - Detección de tonalidad en notación Camelot, con las canciones que combinan resaltadas en la lista
 - Keylock: cambia el tempo sin cambiar el tono
 - Pre-escucha por audífonos (PFL) en una segunda salida de audio, con mezcla cue/master
-- **Auto-DJ**: mezcla solo, eligiendo la siguiente canción por BPM y tonalidad, al beat y con intercambio de graves
+- **Auto-DJ** elige pistas de la biblioteca, Favoritas o una playlist por tempo y tonalidad. Ofrece mezcla adaptativa, al ritmo, fundido suave y corte rápido.
+- Al sincronizar, limita el cambio de velocidad al ±4 %, activa la corrección de tono y vuelve gradualmente al tempo original tras la mezcla. Si la diferencia es mayor o falta la corrección de tono, usa un fundido a velocidad natural.
 - Graba tu mezcla en un archivo WAV
 - Controladoras MIDI con *MIDI learn*: tocas "Asignar" y mueves una perilla
 - Guía paso a paso integrada para quien nunca ha mezclado
@@ -70,7 +80,7 @@
 - Discord Rich Presence: muestra lo que escuchas (con tu propio Application ID de Discord)
 
 **Apariencia**
-- 11 temas más *Automático*: Hielo, Hielo noche, Black, White, Morado, Lavanda, Azul, Verde, Atardecer, Neón y Rosa
+- 19 temas en Apariencia, con filtros claros y oscuros, modo automático, filas compactas y esquinas ajustables
 - Opción para que el color de acento salga de la carátula que suena
 - Interfaz en español e inglés
 

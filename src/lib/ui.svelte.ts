@@ -3,6 +3,7 @@ import type { Track } from "./api";
 /** Estado de pantallas y ventanas que no son rutas: letras, mini reproductor, editores. */
 class Ui {
   lyrics = $state(false);
+  floating = $state(false);
   mini = $state(false);
   /** Pantalla completa "Ahora suena". */
   nowPlaying = $state(false);

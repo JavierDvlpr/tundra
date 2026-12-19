@@ -13,10 +13,18 @@ use crate::net::agent;
 pub fn find(t: &Track, online: bool) -> Option<Lyrics> {
     let path = Path::new(&t.path);
 
-    let lrc = path.with_extension("lrc");
-    if let Ok(text) = std::fs::read_to_string(&lrc) {
-        if !text.trim().is_empty() {
-            return Some(Lyrics { synced: Some(text), plain: None, source: "lrc".into() });
+    for ext in ["lrc", "ttml", "txt"] {
+        let sidecar = path.with_extension(ext);
+        if let Ok(text) = std::fs::read_to_string(sidecar) {
+            let text = text.trim_start_matches('\u{feff}').trim();
+            if !text.is_empty() {
+                let synced = ext != "txt";
+                return Some(Lyrics {
+                    synced: synced.then(|| text.to_owned()),
+                    plain: (!synced).then(|| text.to_owned()),
+                    source: ext.into(),
+                });
+            }
         }
     }
 

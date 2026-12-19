@@ -1,18 +1,16 @@
 <script lang="ts">
   import qrcode from "qrcode-generator";
-  import { t } from "../i18n.svelte";
-  import { fileUrl } from "../api";
+  import { t, LANGS, i18n } from "../i18n.svelte";
   import { library } from "../library.svelte";
   import { player } from "../player.svelte";
   import { prefs } from "../prefs.svelte";
-  import { themes } from "../themes.svelte";
   import { integrations } from "../integrations.svelte";
   import { enterMini } from "../miniwindow";
-  import { accentFor, coverHsl } from "../covercolor";
   import Toggle from "../controls/Toggle.svelte";
   import Knob from "../controls/Knob.svelte";
   import Cover from "../Cover.svelte";
   import Icon from "../Icon.svelte";
+  import Studio from "../LibraryTools.svelte";
   import Module from "./settings/Module.svelte";
   import { nav } from "../nav.svelte";
   import { lastfm } from "../lastfm.svelte";
@@ -35,13 +33,6 @@
 
   // Canción de ejemplo para las vistas previas: la que suena, o la primera con carátula.
   const sample = $derived(player.current ?? library.tracks.find((x) => x.cover) ?? null);
-  let sampleAccent = $state<string | null>(null);
-  $effect(() => {
-    const src = sample?.cover;
-    const dark = themes.active.dark;
-    sampleAccent = null;
-    if (src) coverHsl(fileUrl(src)).then((h) => (sampleAccent = h ? accentFor(h, dark) : null));
-  });
 
   // ---- Vista previa del fundido: dos "canciones" hechas de barras ----
   const W = 340;
@@ -64,6 +55,8 @@
   const counts = $derived({ songs: library.tracks.length, albums: library.albums.length, artists: library.artists.length });
   let discordHelp = $state(false);
   const radioPreview = $derived(sample ? similar([sample], library.tracks, new Set([sample.id]), 3, new Set(likes.ids)) : []);
+  const sections = ["settings.general", "settings.playback", "settings.library", "settings.remote", "settings.services"] as const;
+  let selected = $state(0);
 </script>
 
 <div class="view settings">
@@ -72,310 +65,324 @@
     <span class="ver">Tundra {updates.version}</span>
   </header>
 
-  <div class="bento">
-    <!-- Fundido -->
-    <Module span={4} kicker={t("settings.playback")} title={t("settings.crossfade")} desc={t("settings.crossfadeHint")}>
-      {#snippet screen()}
-        <div class="readout"><b>{cf ? `${cf} s` : t("settings.gapless")}</b></div>
-        <svg viewBox="0 0 {W} {H}" class="xf" preserveAspectRatio="none" aria-hidden="true">
-          {#each bars as b, i (i)}
-            {@const x = 6 + i * 3.9}
-            {@const ga = x <= aEnd ? env(x, "a") : 0}
-            {@const gb = x >= bStart ? env(x, "b") : 0}
-            {#if ga > 0}<rect x={x} y={H / 2 - (b * ga * H) / 2.4} width="2.2" height={(b * ga * H) / 1.2} rx="1" class="wa" />{/if}
-            {#if gb > 0}<rect x={x + 1} y={H / 2 - (bars[(i + 31) % bars.length] * gb * H) / 2.4} width="2.2" height={(bars[(i + 31) % bars.length] * gb * H) / 1.2} rx="1" class="wb" />{/if}
-          {/each}
-          {#if cf === 0}<line x1={mid} x2={mid} y1="6" y2={H - 6} class="cut" />{/if}
-        </svg>
-      {/snippet}
-      {#snippet control()}
-        <Knob value={cfRaw} min={0} max={12} def={0} size={46} bipolar={false} format={(v) => (Math.round(v) ? `${Math.round(v)} s` : t("settings.off"))} onchange={(v) => { cfRaw = v; prefs.crossfade = v; }} />
-      {/snippet}
-    </Module>
-
-    <!-- Igualar volumen -->
-    <Module span={2} kicker={t("settings.playback")} title={t("settings.normalize")} desc={t("settings.normalizeShort")}>
-      {#snippet screen()}
-        <div class="meters" class:even={prefs.normalize}>
-          {#each meters as m, i (i)}<span style="--h: {m}"><i></i></span>{/each}
-        </div>
-      {/snippet}
-      {#snippet control()}
-        <Toggle checked={prefs.normalize} label={t("settings.normalize")} onchange={(v) => { prefs.normalize = v; player.refreshLevel(); }} />
-      {/snippet}
-    </Module>
-
-    <!-- Sigue sonando -->
-    <Module span={3} kicker={t("settings.playback")} title={t("radio.title")} desc={t("radio.desc")}>
-      {#snippet screen()}
-        <div class="radio" class:off={!prefs.autoplay}>
-          {#if sample}
-            <div class="rq now"><Cover src={sample.cover} size={26} radius={3} /><span><b>{sample.title}</b> · {sample.artist}</span></div>
-          {/if}
-          {#each radioPreview as r (r.id)}
-            <div class="rq"><Cover src={r.cover} size={26} radius={3} /><span><Icon name="sparkle" size={11} /> <b>{r.title}</b> · {r.artist}</span></div>
-          {/each}
-        </div>
-      {/snippet}
-      {#snippet control()}
-        <Toggle checked={prefs.autoplay} label={t("radio.title")} onchange={(v) => (prefs.autoplay = v)} />
-      {/snippet}
-    </Module>
-
-    <!-- Colores de la carátula -->
-    <Module span={3} kicker={t("settings.look")} title={t("settings.dynamic")} desc={t("settings.dynamicShort")}>
-      {#snippet screen()}
-        <div class="dyn" style="--pa: {prefs.dynamicColors && sampleAccent ? sampleAccent : themes.active.accent}">
-          <Cover src={sample?.cover ?? null} size={64} radius={6} />
-          <div class="mock">
-            <span class="swatch"></span>
-            <div class="mock-bar"><i></i></div>
-            <div class="mock-row"><span class="dot"></span><span class="line"></span><span class="line short"></span></div>
+  <nav aria-label={t("settings.title")}>
+    {#each sections as label, index}
+      <button aria-pressed={selected === index} onclick={() => selected = index}>{t(label)}</button>
+    {/each}
+  </nav>
+  {#key selected}
+  <div class="panels">
+    {#if selected === 1}
+      <!-- Fundido -->
+      <Module title={t("settings.crossfade")} desc={t("settings.crossfadeHint")}>
+        {#snippet screen()}
+          <div class="readout"><b>{cf ? `${cf} s` : t("settings.gapless")}</b></div>
+          <svg viewBox="0 0 {W} {H}" class="xf" preserveAspectRatio="none" aria-hidden="true">
+            {#each bars as b, i (i)}
+              {@const x = 6 + i * 3.9}
+              {@const ga = x <= aEnd ? env(x, "a") : 0}
+              {@const gb = x >= bStart ? env(x, "b") : 0}
+              {#if ga > 0}<rect x={x} y={H / 2 - (b * ga * H) / 2.4} width="2.2" height={(b * ga * H) / 1.2} rx="1" class="wa" />{/if}
+              {#if gb > 0}<rect x={x + 1} y={H / 2 - (bars[(i + 31) % bars.length] * gb * H) / 2.4} width="2.2" height={(bars[(i + 31) % bars.length] * gb * H) / 1.2} rx="1" class="wb" />{/if}
+            {/each}
+            {#if cf === 0}<line x1={mid} x2={mid} y1="6" y2={H - 6} class="cut" />{/if}
+          </svg>
+        {/snippet}
+        {#snippet control()}
+          <Knob value={cfRaw} min={0} max={12} def={0} size={46} bipolar={false} format={(v) => (Math.round(v) ? `${Math.round(v)} s` : t("settings.off"))} onchange={(v) => { cfRaw = v; prefs.crossfade = v; }} />
+        {/snippet}
+      </Module>
+      <!-- Igualar volumen -->
+      <Module title={t("settings.normalize")} desc={t("settings.normalizeShort")}>
+        {#snippet screen()}
+          <div class="meters" class:even={prefs.normalize}>
+            {#each meters as m, i (i)}<span style="--h: {m}"><i></i></span>{/each}
           </div>
-        </div>
-      {/snippet}
-      {#snippet control()}
-        <Toggle checked={prefs.dynamicColors} label={t("settings.dynamic")} onchange={(v) => (prefs.dynamicColors = v)} />
-      {/snippet}
-    </Module>
-
-    <!-- Mini reproductor -->
-    <Module span={3} kicker={t("settings.look")} title={t("settings.mini")} desc={t("settings.miniShort")}>
-      {#snippet screen()}
-        <button class="mini-prev" onclick={enterMini} aria-label={t("settings.miniOpen")}>
-          <Cover src={sample?.cover ?? null} size={40} radius={4} />
-          <span class="mt"><b>{sample?.title ?? "Tundra"}</b><small>{sample?.artist ?? ""}</small></span>
-          <Icon name="prev" size={13} /><span class="mp"><Icon name="play" size={11} /></span><Icon name="next" size={13} />
-          <span class="mini-bar"></span>
-        </button>
-      {/snippet}
-      {#snippet control()}
-        <button class="btn" onclick={enterMini}><Icon name="mini" size={15} /> {t("settings.miniOpen")}</button>
-      {/snippet}
-    </Module>
-
-    <!-- Bandeja -->
-    <Module span={3} kicker={t("settings.look")} title={t("settings.tray")} desc={t("settings.trayShort")}>
-      {#snippet screen()}
-        <div class="taskbar">
-          <span class="tb-icons"><i></i><i></i><i></i></span>
-          <span class="tb-tray" class:on={prefs.closeToTray}><Icon name="note" size={13} /></span>
-          <span class="tb-clock">22:41</span>
-        </div>
-      {/snippet}
-      {#snippet control()}
-        <Toggle checked={prefs.closeToTray} label={t("settings.tray")} onchange={(v) => (prefs.closeToTray = v)} />
-      {/snippet}
-    </Module>
-
-    <!-- Letras -->
-    <Module span={2} kicker={t("settings.lyrics")} title={t("settings.lyricsOnline")} desc={t("settings.lyricsShort")}>
-      {#snippet screen()}
-        <div class="lyr" class:off={!prefs.lyricsOnline}>
-          {#each lyricLines as l, i (i)}<p class:now={i === 1}>{l}</p>{/each}
-        </div>
-      {/snippet}
-      {#snippet control()}
-        <Toggle checked={prefs.lyricsOnline} label={t("settings.lyricsOnline")} onchange={(v) => (prefs.lyricsOnline = v)} />
-      {/snippet}
-    </Module>
-
-    <!-- Biblioteca -->
-    <Module span={4} kicker={t("settings.library")} title={t("settings.folder")} desc={t("settings.folderHint")}>
-      {#snippet screen()}
-        <div class="lib">
-          <code class="path">{library.musicDir}</code>
-          <div class="nums">
-            <span><b>{counts.songs}</b>{t("settings.nSongs")}</span>
-            <span><b>{counts.albums}</b>{t("settings.nAlbums")}</span>
-            <span><b>{counts.artists}</b>{t("settings.nArtists")}</span>
-          </div>
-          <span class="watch" class:busy={library.scanning}><i></i>{library.scanning ? t("settings.scanning") : t("settings.watching")}</span>
-        </div>
-      {/snippet}
-      {#snippet control()}
-        <div class="btns">
-          <button class="btn" onclick={() => library.chooseDir()}><Icon name="folder" size={15} /> {t("settings.change")}</button>
-          <button class="btn" onclick={() => library.scan()} disabled={library.scanning}><Icon name="refresh" size={15} /> {t("settings.rescan")}</button>
-          <button class="btn" onclick={() => nav.go({ name: "dupes" })}><Icon name="copy" size={15} /> {t("dupes.title")}</button>
-        </div>
-      {/snippet}
-    </Module>
-
-    <!-- Control desde el celular -->
-    <Module span={2} kicker={t("settings.remote")} title={t("settings.remoteOn")} desc={prefs.remote ? t("settings.remoteNote") : t("settings.remoteHint")}>
-      {#snippet screen()}
-        <div class="phone-wrap">
-          <div class="phone" class:on={prefs.remote && !!qr}>
-            {#if prefs.remote && qr}
-              <div class="qr">{@html qr}</div>
-              <small>{t("settings.remoteScanShort")}</small>
-            {:else}
-              <Icon name="phone" size={22} />
-              <small>{t("settings.off")}</small>
+        {/snippet}
+        {#snippet control()}
+          <Toggle checked={prefs.normalize} label={t("settings.normalize")} onchange={(v) => { prefs.normalize = v; player.refreshLevel(); }} />
+        {/snippet}
+      </Module>
+      <!-- Sigue sonando -->
+      <Module title={t("radio.title")} desc={t("radio.desc")}>
+        {#snippet screen()}
+          <div class="radio" class:off={!prefs.autoplay}>
+            {#if sample}
+              <div class="rq now"><Cover src={sample.cover} size={26} radius={3} /><span><b>{sample.title}</b> · {sample.artist}</span></div>
             {/if}
+            {#each radioPreview as r (r.id)}
+              <div class="rq"><Cover src={r.cover} size={26} radius={3} /><span><Icon name="sparkle" size={11} /> <b>{r.title}</b> · {r.artist}</span></div>
+            {/each}
           </div>
-          {#if prefs.remote && integrations.remoteInfo}<code class="url">{integrations.remoteInfo.url}</code>{/if}
-        </div>
-        {#if integrations.remoteError}<p class="error">{integrations.remoteError}</p>{/if}
-      {/snippet}
-      {#snippet control()}
-        <Toggle checked={prefs.remote} label={t("settings.remoteOn")} onchange={(v) => (prefs.remote = v)} />
-      {/snippet}
-    </Module>
-
-    <!-- Modo fiesta -->
-    <Module span={2} kicker={t("settings.remote")} title={t("party.title")} desc={t("party.desc")}>
-      {#snippet screen()}
-        <div class="phone-wrap">
-          <div class="phone party" class:on={!!guestQr}>
-            {#if guestQr}
-              <div class="qr">{@html guestQr}</div>
-              <small>{t("party.scan")}</small>
-            {:else}
-              <Icon name="sparkle" size={22} />
-              <small>{t("settings.off")}</small>
-            {/if}
+        {/snippet}
+        {#snippet control()}
+          <Toggle checked={prefs.autoplay} label={t("radio.title")} onchange={(v) => (prefs.autoplay = v)} />
+        {/snippet}
+      </Module>
+    {:else if selected === 0}
+      <Module title={t("look.language")}>
+        {#snippet control()}
+          <select aria-label={t("look.language")} value={i18n.lang} onchange={(e) => {
+            const lang = LANGS.find((l) => l.id === e.currentTarget.value);
+            if (lang) i18n.set(lang.id);
+          }}>
+            {#each LANGS as lang}<option value={lang.id}>{lang.name}</option>{/each}
+          </select>
+        {/snippet}
+      </Module>
+      <button class="appearance" onclick={() => nav.go({name:"appearance"})}>{t("look.title")} <Icon name="right" size={16}/></button>
+      <!-- Mini reproductor -->
+      <Module title={t("settings.mini")} desc={t("settings.miniShort")}>
+        {#snippet screen()}
+          <button class="mini-prev" onclick={enterMini} aria-label={t("settings.miniOpen")}>
+            <Cover src={sample?.cover ?? null} size={40} radius={4} />
+            <span class="mt"><b>{sample?.title ?? "Tundra"}</b><small>{sample?.artist ?? ""}</small></span>
+            <Icon name="prev" size={13} /><span class="mp"><Icon name="play" size={11} /></span><Icon name="next" size={13} />
+            <span class="mini-bar"></span>
+          </button>
+        {/snippet}
+        {#snippet control()}
+          <button class="btn" onclick={enterMini}><Icon name="mini" size={15} /> {t("settings.miniOpen")}</button>
+        {/snippet}
+      </Module>
+      <!-- Bandeja -->
+      <Module title={t("settings.tray")} desc={t("settings.trayShort")}>
+        {#snippet screen()}
+          <div class="taskbar">
+            <span class="tb-icons"><i></i><i></i><i></i></span>
+            <span class="tb-tray" class:on={prefs.closeToTray}><Icon name="logo" size={13} /></span>
+            <span class="tb-clock">22:41</span>
           </div>
-          <ul class="party-how">
-            <li>{t("party.how1")}</li>
-            <li>{t("party.how2")}</li>
-            <li>{t("party.how3")}</li>
-          </ul>
-        </div>
-      {/snippet}
-      {#snippet control()}
-        <Toggle checked={prefs.party} label={t("party.title")} onchange={(v) => { prefs.party = v; if (v) prefs.remote = true; }} />
-      {/snippet}
-    </Module>
-
-    <!-- Last.fm -->
-    <Module span={3} kicker="Last.fm" title={t("lastfm.title")} desc={t("lastfm.desc")}>
-      {#snippet screen()}
-        <div class="lf">
-          {#if lastfm.status.user}
-            <div class="lf-user"><span class="lf-dot"></span><b>{lastfm.status.user}</b><small>{t("lastfm.connected")}</small></div>
-            {#if lastfm.status.pending}<small class="lf-pend">{t("lastfm.pending", { n: lastfm.status.pending })}</small>{/if}
-          {:else if lastfm.waiting}
-            <p>{t("lastfm.waiting")}</p>
-            <div class="btns"><button class="btn" onclick={() => lastfm.finish()}>{t("lastfm.done")}</button><button class="btn" onclick={() => (lastfm.waiting = null)}>{t("playlist.cancel")}</button></div>
-          {:else if lastfm.status.hasKey}
-            <button class="btn" onclick={() => lastfm.connect()}>{t("lastfm.connect")}</button>
-          {:else}
-            <input bind:value={lfKey} placeholder={t("lastfm.key")} aria-label={t("lastfm.key")} />
-            <input bind:value={lfSecret} placeholder={t("lastfm.secret")} aria-label={t("lastfm.secret")} type="password" />
-            <div class="btns">
-              <button class="btn" disabled={!lfKey || !lfSecret} onclick={() => lastfm.saveKeys(lfKey, lfSecret)}>{t("lastfm.save")}</button>
-              <button class="link" onclick={() => (lfHelp = !lfHelp)}>{t("settings.discordHow")}</button>
+        {/snippet}
+        {#snippet control()}
+          <Toggle checked={prefs.closeToTray} label={t("settings.tray")} onchange={(v) => (prefs.closeToTray = v)} />
+        {/snippet}
+      </Module>
+    {:else if selected === 2}
+      <Studio />
+      <!-- Biblioteca -->
+      <Module title={t("settings.folder")} desc={t("settings.folderHint")}>
+        {#snippet screen()}
+          <div class="lib">
+            <code class="path">{library.musicDir}</code>
+            <div class="nums">
+              <span><b>{counts.songs}</b>{t("settings.nSongs")}</span>
+              <span><b>{counts.albums}</b>{t("settings.nAlbums")}</span>
+              <span><b>{counts.artists}</b>{t("settings.nArtists")}</span>
             </div>
-            {#if lfHelp}<p class="lf-help">{t("lastfm.help")}</p>{/if}
-          {/if}
-          {#if lastfm.error}<p class="error">{lastfm.error}</p>{/if}
-        </div>
-      {/snippet}
-      {#snippet control()}
-        {#if lastfm.status.user}<button class="btn" onclick={() => lastfm.logout()}>{t("lastfm.logout")}</button>{/if}
-      {/snippet}
-    </Module>
-
-    <!-- Actualizaciones -->
-    <Module span={3} kicker={t("update.kicker")} title={t("update.title")} desc={updates.enabled ? t("update.desc") : t("update.off")}>
-      {#snippet screen()}
-        <div class="upd">
-          <span class="upd-v">v{updates.version}</span>
-          {#if updates.available}
-            <span class="upd-new">→ v{updates.available.version}</span>
-            <button class="btn" onclick={() => updates.install()} disabled={updates.installing}>
-              {updates.installing ? t("update.installing") : updates.available.installer ? t("update.install") : t("update.open")}
-            </button>
-          {:else if updates.checked}
-            <small>{t("update.latest")}</small>
-          {/if}
-        </div>
-        {#if updates.error}<p class="error">{updates.error}</p>{/if}
-      {/snippet}
-      {#snippet control()}
-        <button class="btn" onclick={() => updates.check()} disabled={!updates.enabled || updates.checking}><Icon name="refresh" size={15} /> {t("update.check")}</button>
-      {/snippet}
-    </Module>
-
-    <!-- Discord -->
-    <Module span={2} kicker="Discord" title={t("settings.discordOn")} desc={t("settings.discordHint")}>
-      {#snippet screen()}
-        <div class="dc" class:off={!prefs.discord}>
-          <span class="dc-k">{t("settings.discordListening")}</span>
-          <div class="dc-row">
-            <Cover src={sample?.cover ?? null} size={52} radius={6} />
-            <div class="dc-t">
-              <b>{sample?.title ?? "—"}</b>
-              <small>{sample?.artist ?? ""}</small>
-              <small>{sample?.album ?? ""}</small>
-            </div>
+            <span class="watch" class:busy={library.scanning}><i></i>{library.scanning ? t("settings.scanning") : t("settings.watching")}</span>
           </div>
-          <span class="dc-status" class:ok={integrations.discordStatus === "on"}>
-            {integrations.discordStatus === "on"
-              ? t("settings.discordConnected")
-              : integrations.discordStatus === "connecting"
-                ? t("settings.discordConnecting")
-                : integrations.discordStatus === "error"
-                  ? t("settings.discordError")
-                  : prefs.discord
-                    ? t("settings.discordNeedId")
-                    : t("settings.discordPreview")}
-          </span>
-        </div>
-        {#if prefs.discord}
-          <div class="dc-setup">
-            <input value={prefs.discordAppId} onchange={(e) => (prefs.discordAppId = (e.target as HTMLInputElement).value)} placeholder={t("settings.discordId")} inputmode="numeric" aria-label={t("settings.discordId")} />
-            <button class="link" onclick={() => (discordHelp = !discordHelp)}>{t("settings.discordHow")}</button>
-            {#if discordHelp}
-              <ol>
-                <li>{t("settings.discordStep1")}</li>
-                <li>{t("settings.discordStep2")}</li>
-                <li>{t("settings.discordStep3")}</li>
-              </ol>
+        {/snippet}
+        {#snippet control()}
+          <div class="btns">
+            <button class="btn" onclick={() => library.chooseDir()}><Icon name="folder" size={15} /> {t("settings.change")}</button>
+            <button class="btn" onclick={() => library.scan()} disabled={library.scanning}><Icon name="refresh" size={15} /> {t("settings.rescan")}</button>
+            <button class="btn" onclick={() => nav.go({ name: "dupes" })}><Icon name="copy" size={15} /> {t("dupes.title")}</button>
+          </div>
+        {/snippet}
+      </Module>
+      <!-- Letras -->
+      <Module kicker={t("settings.lyrics")} title={t("settings.lyricsOnline")} desc={t("settings.lyricsShort")}>
+        {#snippet screen()}
+          <div class="lyr" class:off={!prefs.lyricsOnline}>
+            {#each lyricLines as l, i (i)}<p class:now={i === 1}>{l}</p>{/each}
+          </div>
+        {/snippet}
+        {#snippet control()}
+          <Toggle checked={prefs.lyricsOnline} label={t("settings.lyricsOnline")} onchange={(v) => (prefs.lyricsOnline = v)} />
+        {/snippet}
+      </Module>
+    {:else if selected === 3}
+      <!-- Control desde el celular -->
+      <Module title={t("settings.remoteOn")} desc={prefs.remote ? t("settings.remoteNote") : t("settings.remoteHint")}>
+        {#snippet screen()}
+          <div class="phone-wrap">
+            <div class="phone" class:on={prefs.remote && !!qr}>
+              {#if prefs.remote && qr}
+                <div class="qr">{@html qr}</div>
+                <small>{t("settings.remoteScanShort")}</small>
+              {:else}
+                <Icon name="phone" size={22} />
+                <small>{t("settings.off")}</small>
+              {/if}
+            </div>
+            {#if prefs.remote && integrations.remoteInfo}<code class="url">{integrations.remoteInfo.url}</code>{/if}
+          </div>
+          {#if integrations.remoteError}<p class="error">{integrations.remoteError}</p>{/if}
+        {/snippet}
+        {#snippet control()}
+          <Toggle checked={prefs.remote} label={t("settings.remoteOn")} onchange={(v) => (prefs.remote = v)} />
+        {/snippet}
+      </Module>
+      <!-- Modo fiesta -->
+      <Module title={t("party.title")} desc={t("party.desc")}>
+        {#snippet screen()}
+          <div class="phone-wrap">
+            <div class="phone party" class:on={!!guestQr}>
+              {#if guestQr}
+                <div class="qr">{@html guestQr}</div>
+                <small>{t("party.scan")}</small>
+              {:else}
+                <Icon name="sparkle" size={22} />
+                <small>{t("settings.off")}</small>
+              {/if}
+            </div>
+            <ul class="party-how">
+              <li>{t("party.how1")}</li>
+              <li>{t("party.how2")}</li>
+              <li>{t("party.how3")}</li>
+            </ul>
+          </div>
+        {/snippet}
+        {#snippet control()}
+          <Toggle checked={prefs.party} label={t("party.title")} onchange={(v) => { prefs.party = v; if (v) prefs.remote = true; }} />
+        {/snippet}
+      </Module>
+    {:else if selected === 4}
+      <!-- Last.fm -->
+      <Module kicker="Last.fm" title={t("lastfm.title")} desc={t("lastfm.desc")}>
+        {#snippet screen()}
+          <div class="lf">
+            {#if lastfm.status.user}
+              <div class="lf-user"><span class="lf-dot"></span><b>{lastfm.status.user}</b><small>{t("lastfm.connected")}</small></div>
+              {#if lastfm.status.pending}<small class="lf-pend">{t("lastfm.pending", { n: lastfm.status.pending })}</small>{/if}
+            {:else if lastfm.waiting}
+              <p>{t("lastfm.waiting")}</p>
+              <div class="btns"><button class="btn" onclick={() => lastfm.finish()}>{t("lastfm.done")}</button><button class="btn" onclick={() => (lastfm.waiting = null)}>{t("playlist.cancel")}</button></div>
+            {:else if lastfm.status.hasKey}
+              <button class="btn" onclick={() => lastfm.connect()}>{t("lastfm.connect")}</button>
+            {:else}
+              <input bind:value={lfKey} placeholder={t("lastfm.key")} aria-label={t("lastfm.key")} />
+              <input bind:value={lfSecret} placeholder={t("lastfm.secret")} aria-label={t("lastfm.secret")} type="password" />
+              <div class="btns">
+                <button class="btn" disabled={!lfKey || !lfSecret} onclick={() => lastfm.saveKeys(lfKey, lfSecret)}>{t("lastfm.save")}</button>
+                <button class="link" onclick={() => (lfHelp = !lfHelp)}>{t("settings.discordHow")}</button>
+              </div>
+              {#if lfHelp}<p class="lf-help">{t("lastfm.help")}</p>{/if}
+            {/if}
+            {#if lastfm.error}<p class="error">{lastfm.error}</p>{/if}
+          </div>
+        {/snippet}
+        {#snippet control()}
+          {#if lastfm.status.user}<button class="btn" onclick={() => lastfm.logout()}>{t("lastfm.logout")}</button>{/if}
+        {/snippet}
+      </Module>
+      <!-- Discord -->
+      <Module kicker="Discord" title={t("settings.discordOn")} desc={t("settings.discordHint")}>
+        {#snippet screen()}
+          <div class="dc" class:off={!prefs.discord}>
+            <span class="dc-k">{t("settings.discordListening")}</span>
+            <div class="dc-row">
+              <Cover src={sample?.cover ?? null} size={52} radius={6} />
+              <div class="dc-t">
+                <b>{sample?.title ?? "—"}</b>
+                <small>{sample?.artist ?? ""}</small>
+                <small>{sample?.album ?? ""}</small>
+              </div>
+            </div>
+            <span class="dc-status" class:ok={integrations.discordStatus === "on"}>
+              {integrations.discordStatus === "on"
+                ? t("settings.discordConnected")
+                : integrations.discordStatus === "connecting"
+                  ? t("settings.discordConnecting")
+                  : integrations.discordStatus === "error"
+                    ? t("settings.discordError")
+                    : prefs.discord
+                      ? t("settings.discordNeedId")
+                      : t("settings.discordPreview")}
+            </span>
+          </div>
+          {#if prefs.discord}
+            <div class="dc-setup">
+              <input value={prefs.discordAppId} onchange={(e) => (prefs.discordAppId = (e.target as HTMLInputElement).value)} placeholder={t("settings.discordId")} inputmode="numeric" aria-label={t("settings.discordId")} />
+              <button class="link" onclick={() => (discordHelp = !discordHelp)}>{t("settings.discordHow")}</button>
+              {#if discordHelp}
+                <ol>
+                  <li>{t("settings.discordStep1")}</li>
+                  <li>{t("settings.discordStep2")}</li>
+                  <li>{t("settings.discordStep3")}</li>
+                </ol>
+              {/if}
+            </div>
+          {/if}
+        {/snippet}
+        {#snippet control()}
+          <Toggle checked={prefs.discord} label={t("settings.discordOn")} onchange={(v) => (prefs.discord = v)} />
+        {/snippet}
+      </Module>
+      <!-- Actualizaciones -->
+      <Module kicker={t("update.kicker")} title={t("update.title")} desc={updates.enabled ? t("update.desc") : t("update.off")}>
+        {#snippet screen()}
+          <div class="upd">
+            <span class="upd-v">v{updates.version}</span>
+            {#if updates.available}
+              <span class="upd-new">→ v{updates.available.version}</span>
+              <button class="btn" onclick={() => updates.install()} disabled={updates.installing}>
+                {updates.installing ? t("update.installing") : updates.available.installer ? t("update.install") : t("update.open")}
+              </button>
+            {:else if updates.checked}
+              <small>{t("update.latest")}</small>
             {/if}
           </div>
-        {/if}
-      {/snippet}
-      {#snippet control()}
-        <Toggle checked={prefs.discord} label={t("settings.discordOn")} onchange={(v) => (prefs.discord = v)} />
-      {/snippet}
-    </Module>
+          {#if updates.error}<p class="error">{updates.error}</p>{/if}
+        {/snippet}
+        {#snippet control()}
+          <button class="btn" onclick={() => updates.check()} disabled={!updates.enabled || updates.checking}><Icon name="refresh" size={15} /> {t("update.check")}</button>
+        {/snippet}
+      </Module>
+    {/if}
   </div>
+  {/key}
 </div>
 
 <style>
   .settings {
-    max-width: 1100px;
-  }
-  .head {
-    display: flex;
-    align-items: baseline;
-    gap: 14px;
-    margin-bottom: 18px;
-  }
-  .head .view-title {
-    margin: 0;
-  }
-  .ver {
-    font-size: 12px;
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
-  }
-  .bento {
+    width: 100%;
+    height: calc(100% - 56px);
+    padding: 0;
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 12px;
-    padding-bottom: 24px;
+    grid-template-columns: clamp(172px, 16vw, 224px) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    border-top: 1px solid var(--line);
   }
-  @media (max-width: 1150px) {
-    .bento {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .bento > :global(*) {
-      grid-column: span 2 !important;
-    }
+  .head, nav {
+    background: color-mix(in srgb, var(--bg) 45%, var(--surface));
+    border-right: 1px solid var(--line);
+  }
+  .head { padding: 18px 20px 12px; }
+  .head .view-title { font-size: 20px; margin: 0 0 3px; }
+  .ver { font-size: 12px; color: var(--text-2); }
+  nav { grid-row: 2; padding: 0 8px; overflow-y: auto; }
+  nav button {
+    display: block;
+    width: 100%;
+    position: relative;
+    padding: 10px 12px;
+    margin-bottom: 3px;
+    border-radius: 5px;
+    text-align: left;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  nav button:hover { background: var(--hover); }
+  nav button[aria-pressed="true"] {
+    color: var(--text);
+    background: var(--active);
+    font-weight: 600;
+  }
+  nav button[aria-pressed="true"]::before {
+    content: "";
+    position: absolute;
+    inset: 9px auto 9px 0;
+    width: 3px;
+    background: var(--accent-strong);
+    border-radius: 3px;
+  }
+  .panels {
+    grid-area: 1 / 2 / 3 / 3;
+    container-type: inline-size;
+    overflow-y: auto;
+    padding: 0 clamp(14px, 2vw, 32px) 20px;
   }
 
   /* Fundido */
@@ -434,61 +441,9 @@
     height: 62%;
   }
 
-  /* Colores de carátula */
-  .dyn {
-    display: flex;
-    gap: 14px;
-    align-items: center;
-    height: 84px;
-  }
-  .mock {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-  }
-  .swatch {
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    background: var(--pa);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--pa) 30%, transparent);
-    transition: background 0.5s;
-  }
-  .mock-bar {
-    height: 4px;
-    border-radius: 2px;
-    background: color-mix(in srgb, var(--text) 15%, transparent);
-  }
-  .mock-bar i {
-    display: block;
-    width: 58%;
-    height: 100%;
-    border-radius: 2px;
-    background: var(--pa);
-    transition: background 0.5s;
-  }
-  .mock-row {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-  }
-  .mock-row .dot {
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--pa);
-    transition: background 0.5s;
-  }
-  .mock-row .line {
-    height: 6px;
-    width: 60px;
-    border-radius: 3px;
-    background: color-mix(in srgb, var(--text) 18%, transparent);
-  }
-  .mock-row .short {
-    width: 34px;
-  }
+  select { font: inherit; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); padding: 6px 12px; border-radius: 6px; }
+  .appearance { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 15px 0; border-bottom: 1px solid var(--line); font-weight: 600; }
+  .appearance:hover { color: var(--accent-strong); }
 
   /* Mini reproductor */
   .mini-prev {
@@ -920,6 +875,7 @@
     background: var(--active);
   }
   .btns {
+    flex-wrap: wrap;
     display: flex;
     gap: 8px;
   }

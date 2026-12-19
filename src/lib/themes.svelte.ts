@@ -86,6 +86,27 @@ export const THEMES: Theme[] = [
   },
 ];
 
+const palettes = [
+  ["aurora", "Aurora", "hielo-noche", "#061e28", "#0c2c36", "#123b43", "#76f6ce"],
+  ["fjord", "Fiordo", "azul", "#0c1826", "#142739", "#1b344a", "#82dbff"],
+  ["ember", "Brasas", "atardecer", "#211311", "#301e1a", "#422a21", "#ffb16f"],
+  ["orchid", "Orquídea", "morado", "#210f25", "#301734", "#442046", "#ff98e8"],
+  ["matcha", "Matcha", "hielo", "#dfead8", "#f5faef", "#ffffff", "#37652d"],
+  ["sand", "Arena", "white", "#eae1d3", "#fbf6ed", "#fffdf7", "#904925"],
+  ["glacier", "Glaciar", "hielo", "#d6eaf5", "#f0faff", "#ffffff", "#00608d"],
+  ["peach", "Durazno", "rosa", "#f6e3da", "#fff6ee", "#ffffff", "#ac3c22"],
+] as const;
+
+for (const [id, name, base, bg, surface, surface2, accent] of palettes) {
+  const parent = THEMES.find((th) => th.id === base)!;
+  THEMES.push({
+    ...parent, id, name, bg, surface, surface2, accent, accentStrong: accent,
+    line: parent.line, playBg: accent, playFg: parent.dark ? bg : "#ffffff",
+    screen: parent.dark ? bg : parent.screen,
+    wave: [parent.dark ? accent : parent.wave[0], parent.wave[1], "#f5fbff"],
+  });
+}
+
 const KEY = "tundra.theme";
 
 function alpha(hex: string, a: number) {
@@ -93,8 +114,65 @@ function alpha(hex: string, a: number) {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
+THEMES.unshift(
+  {...THEMES[0], id:"crystal",name:"Crystal", bg:"#b9d7ec",surface:"#e9f5ff",surface2:"#f5fbff",accent:"#2877b9",accentStrong:"#0b548a",text:"#102a45",text2:"#365673",muted:"#50718e",line:"#ccdfed",playBg:"#145787",playFg:"#ffffff"},
+  {...THEMES[1], id:"immersive",name:"Inmersivo", bg:"#151322",surface:"#241f39",surface2:"#302852",accent:"#b4adff",accentStrong:"#d4ceff",playBg:"#d4ceff",playFg:"#211938"}
+);
+const defaults = () => ({
+  glass: false, schedule: false, day: "hielo", night: "hielo-noche",
+  dawn: "07:00", dusk: "19:00",
+  custom: null as Theme | null,
+});
+function restore() {
+  try { return { ...defaults(), ...Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem("tundra.design") || "{}")).filter(([k])=>Object.hasOwn(defaults(),k))) } as ReturnType<typeof defaults>; }
+  catch { return defaults(); }
+}
+export const colorKeys = ["bg","surface","surface2","text","text2","muted","accent","accentStrong","line","playBg","playFg","screen"] as const;
+export function readTheme(value: unknown): Theme {
+  const v = value as Theme;
+  const color = (c: unknown) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
+  if (!v || typeof v.name !== "string" || !v.name.trim() || v.name.length > 48 ||
+    typeof v.dark !== "boolean" || !colorKeys.every(k => color(v[k])) ||
+    !Array.isArray(v.wave) || v.wave.length !== 3 || !v.wave.every(color)) throw Error("JSON");
+  const out: Theme = { ...THEMES.find(x=>x.id==="hielo")!, id:"custom", name:v.name.trim(), dark:v.dark, wave:[...v.wave] };
+  for (const key of colorKeys) out[key] = v[key];
+  return out;
+}
+
 class Themes {
+  design = $state(restore());
+  clock = $state(new Date().toTimeString().slice(0,5));
+
+  update(patch: Partial<ReturnType<typeof defaults>>) {
+    Object.assign(this.design, patch);
+    localStorage.setItem("tundra.design", JSON.stringify(this.design));
+    this.apply();
+  }
+
+  reset() {
+    this.update(defaults());
+    this.layout(false, 10);
+    this.set("auto");
+  }
+
+  chosen = $derived.by(() => {
+    const { schedule, dawn, dusk, day, night } = this.design;
+    if (!schedule) return this.choice;
+    const light = dawn < dusk ? this.clock >= dawn && this.clock < dusk : this.clock >= dawn || this.clock < dusk;
+    return light ? day : night;
+  });
   /** "auto" sigue el modo claro/oscuro de Windows (Hielo / Hielo noche). */
+  compact = $state(localStorage.getItem("tundra.compact") === "1");
+  radius = $state(Number(localStorage.getItem("tundra.radius") ?? 10));
+
+  layout(compact: boolean, radius: number) {
+    this.compact = compact;
+    this.radius = radius;
+    localStorage.setItem("tundra.compact", compact ? "1" : "0");
+    localStorage.setItem("tundra.radius", String(radius));
+    this.apply();
+  }
+
   choice = $state<string>(localStorage.getItem(KEY) ?? "auto");
   private media = window.matchMedia("(prefers-color-scheme: dark)");
   systemDark = $state(this.media.matches);
@@ -102,12 +180,19 @@ class Themes {
   coverAccent = $state<string | null>(null);
 
   active = $derived(
-    this.choice === "auto"
+    this.chosen === "custom" && this.design.custom ? this.design.custom : this.chosen === "auto"
       ? THEMES.find((t) => t.id === (this.systemDark ? "hielo-noche" : "hielo"))!
-      : (THEMES.find((t) => t.id === this.choice) ?? THEMES[0]),
+      : (THEMES.find((t) => t.id === this.chosen) ?? THEMES.find(x=>x.id==="hielo")!),
   );
 
   constructor() {
+    window.setInterval(() => {
+      const time = new Date().toTimeString().slice(0,5);
+      if (this.clock !== time) {
+        this.clock = time;
+        if (this.design.schedule) this.apply();
+      }
+    }, 15000);
     this.media.addEventListener("change", (e) => {
       this.systemDark = e.matches;
       this.apply();
@@ -116,13 +201,17 @@ class Themes {
   }
 
   set(id: string) {
+    if (this.design.schedule) this.update({schedule:false});
     this.choice = id;
     localStorage.setItem(KEY, id);
     this.apply();
   }
 
-  setCoverAccent(c: string | null) {
-    if (c === this.coverAccent) return;
+  songHue = $state(224);
+  setCoverAccent(c: string | null, hue=224) {
+    const changed = hue !== this.songHue;
+    this.songHue = hue;
+    if (!changed && c === this.coverAccent) return;
     this.coverAccent = c;
     this.apply();
   }
@@ -130,7 +219,11 @@ class Themes {
   apply() {
     const t = this.active;
     const s = document.documentElement.style;
+    document.documentElement.classList.toggle("glass",this.chosen==="crystal" || (this.chosen==="custom" && this.design.glass));
+    document.documentElement.classList.toggle("immersive",this.chosen==="immersive");
     const vars: Record<string, string> = {
+      "--radius": this.radius + "px",
+      "--row-height": this.compact ? "46px" : "56px",
       "--bg": t.bg,
       "--surface": t.surface,
       "--surface-2": t.surface2,
@@ -150,6 +243,17 @@ class Themes {
       "--wave-mid": t.wave[1],
       "--wave-high": t.wave[2],
     };
+    if(this.chosen==="immersive"){
+      const h=this.songHue;
+      const tone=(sat:number, light:number,shift=0)=>`hsl(${h+shift} ${sat}% ${light}%)`;
+      Object.assign(vars,{
+        "--bg":tone(48,8), "--surface":tone(35,13), "--surface-2":tone(32,19),
+        "--text":tone(48,97),"--text-2":tone(34,81),"--muted":tone(22,66),"--line":tone(29,26),
+        "--accent":tone(85,74),"--accent-strong":tone(92,83),"--play-bg":tone(90,79),"--play-fg":tone(60,9),
+        "--deck-screen":tone(55,7),"--wave-low":tone(86,64),"--wave-mid":tone(74,72,32),
+        "--song-glow":tone(66,34,-35),"--song-bloom":tone(67,26,35)
+      });
+    }
     for (const [k, v] of Object.entries(vars)) s.setProperty(k, v);
     s.colorScheme = t.dark ? "dark" : "light";
   }

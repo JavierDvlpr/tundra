@@ -17,6 +17,7 @@ import { stats } from "./stats.svelte";
 class Integrations {
   remoteInfo = $state<RemoteInfo | null>(null);
   /** Canciones que agregaron los invitados en esta sesión (la más reciente primero). */
+  votes = $state<Record<number, number>>({});
   partyLog = $state.raw<{ track: Track; at: number }[]>([]);
   remoteError = $state<string | null>(null);
   discordStatus = $state<"off" | "connecting" | "on" | "error">("off");
@@ -46,16 +47,18 @@ class Integrations {
 
   private coverColors() {
     $effect(() => {
-      const on = prefs.dynamicColors;
+      const immersive=themes.chosen==="immersive";
+      const on = prefs.dynamicColors || immersive;
+      const fallback=((player.current?.id??17)*137)%360;
       const src = player.current?.cover;
       const dark = themes.active.dark;
       if (!on || !src) {
-        themes.setCoverAccent(null);
+        untrack(()=>themes.setCoverAccent(null,immersive?fallback:224));
         return;
       }
       let alive = true;
       coverHsl(fileUrl(src)).then((hsl) => {
-        if (alive) themes.setCoverAccent(hsl ? accentFor(hsl, dark) : null);
+        if (alive) themes.setCoverAccent(hsl ? accentFor(hsl, dark) : null,hsl?.[0]??fallback);
       });
       return () => (alive = false);
     });
@@ -152,6 +155,7 @@ class Integrations {
   private party() {
     $effect(() => {
       const on = prefs.party && prefs.remote && !!this.remoteInfo;
+      if (!on) this.votes = {};
       untrack(() => api.remoteParty(on).catch(() => {}));
     });
     $effect(() => {
@@ -186,6 +190,13 @@ class Integrations {
   }
 
   private command(c: string, v: number | null) {
+    if (c === "guest-vote" && v != null && prefs.party && prefs.remote) {
+      const next = player.upNext;
+      if (!next.some(item=>item.uid===v)) return;
+      this.votes[v] = (this.votes[v] || 0) + 1;
+      player.queue = [...player.queue.slice(0,player.index+1), ...next.sort((a,b)=>(this.votes[b.uid]||0)-(this.votes[a.uid]||0))];
+      return;
+    }
     if (c === "toggle") player.toggle();
     else if (c === "next") player.next();
     else if (c === "prev") player.prev();
@@ -207,6 +218,7 @@ class Integrations {
     const css = getComputedStyle(document.documentElement);
     const v = (k: string) => css.getPropertyValue(k).trim();
     const state = {
+      ballot: prefs.party ? player.upNext.slice(0,30).map(({uid,track})=>({id:uid,name:track.title,artist:track.artist,n:this.votes[uid]||0})) : [],
       title: tr?.title ?? "",
       artist: tr?.artist ?? "",
       playing: player.playing,

@@ -46,6 +46,7 @@
     background:var(--text); color:var(--bg); padding:10px 18px; border-radius:20px; font-weight:600; font-size:14px; transition:transform .25s; }
   .toast.show { transform:translateX(-50%); }
   .party { font-size:12px; color:var(--accent); font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
+  #ballot {max-height:200px;overflow:auto} #ballot button:disabled {color:var(--accent)!important}
 </style>
 </head>
 <body>
@@ -67,6 +68,7 @@
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
     <input id="vol" type="range" min="0" max="1" step="0.01" value="0.8" />
   </div>
+  <section class="add" id="voting" hidden><h2 id="voteTitle"></h2><div id="ballot"></div></section>
   <section class="add">
     <h2 id="addTitle"></h2>
     <input id="q" type="search" autocomplete="off" />
@@ -94,9 +96,35 @@
   $("seek").addEventListener("change", (e) => { dragging = false; cmd("seek", e.target.value); });
   $("vol").addEventListener("input", (e) => { const now = Date.now(); if (now - lastVolSent > 80) { lastVolSent = now; cmd("volume", e.target.value); } });
   $("vol").addEventListener("change", (e) => cmd("volume", e.target.value));
+  let previousBallot="";
+  const voted=new Set();
+  function renderVotes(items) {
+    if(t) return;
+    const signature=JSON.stringify(items);
+    if(signature===previousBallot)return;
+    previousBallot=signature;
+    $("voting").hidden=!items.length;
+    $("voteTitle").textContent=ES?"Vota por la siguiente":"Vote for the next track";
+    $("ballot").replaceChildren(...items.map(item=>{
+      const b=document.createElement("button");
+      b.style.cssText="display:block;width:100%;padding:12px;text-align:left;border-bottom:1px solid var(--line);color:var(--text)";
+      const label=()=>{b.textContent=(voted.has(item.id)?"✓ ":"↑ ")+item.n+" · "+item.name+" — "+item.artist;b.disabled=voted.has(item.id)};
+      label();
+      b.onclick=async()=>{
+        b.disabled=true;
+        try{
+          const r=await fetch("/cmd?"+AUTH+"&c=vote&v="+item.id,{method:"POST"});
+          if(r.ok||r.status===409)voted.add(item.id);else toast(L.err);
+        }catch{toast(L.err)}
+        label();
+      };
+      return b;
+    }));
+  }
   async function poll() {
     try {
       const s = await (await fetch(`/state?${AUTH}`, { cache: "no-store" })).json();
+      renderVotes(s.ballot || []);
       if (s.theme) for (const [k, v] of Object.entries(s.theme)) document.documentElement.style.setProperty(k, v);
       $("title").textContent = s.title || "—";
       $("artist").textContent = s.artist || "";

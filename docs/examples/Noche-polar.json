@@ -1,0 +1,28 @@
+{
+  "format": "tundra-theme-1",
+  "theme": {
+    "name": "Noche polar",
+    "dark": true,
+    "bg": "#081725",
+    "surface": "#102538",
+    "surface2": "#19364a",
+    "text": "#effcff",
+    "text2": "#b8d5e1",
+    "muted": "#8eb2bf",
+    "accent": "#7cf3da",
+    "accentStrong": "#a1fff0",
+    "line": "#315268",
+    "playBg": "#88f6d0",
+    "playFg": "#05233c",
+    "screen": "#071524",
+    "wave": [
+      "#499dff",
+      "#73eed6",
+      "#efffff"
+    ]
+  },
+  "radius": 14,
+  "compact": false,
+  "glass": true,
+  "immersive": false
+}

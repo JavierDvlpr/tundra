@@ -5,14 +5,14 @@
   import { library } from "./library.svelte";
   import { nav, type Route } from "./nav.svelte";
   import Icon from "./Icon.svelte";
-  import ThemePicker from "./ThemePicker.svelte";
-  import { SMART } from "./smart";
+  import { SMART, smartCover } from "./smart";
 
   const items: { label: Key; icon: string; route: Route }[] = [
     { label: "nav.home", icon: "home", route: { name: "home" } },
     { label: "nav.songs", icon: "songs", route: { name: "songs" } },
     { label: "nav.albums", icon: "album", route: { name: "albums" } },
     { label: "nav.artists", icon: "artist", route: { name: "artists" } },
+    { label:"nav.genres",icon:"genres",route:{name:"genres"} },
     { label: "nav.favorites", icon: "heart", route: { name: "smart", id: "liked" } },
     { label: "nav.stats", icon: "stats", route: { name: "stats" } },
     { label: "nav.dj", icon: "dj", route: { name: "dj" } },
@@ -61,7 +61,6 @@
       }}
       aria-expanded={smartOpen}
     >
-      <Icon name="sparkle" size={14} />
       {t("nav.smart")}
       <span class="chev" class:open={smartOpen}><Icon name="right" size={14} /></span>
     </button>
@@ -72,7 +71,7 @@
           class:active={!nav.query && nav.route.name === "smart" && nav.route.id === sl.id}
           onclick={() => nav.go({ name: "smart", id: sl.id })}
         >
-          <span class="dot" style="background: linear-gradient(135deg, {sl.colors[0]}, {sl.colors[1]})"></span>
+          <img class="tile" src={smartCover(sl.colors, sl.id)} alt="" />
           <span class="name">{t(sl.name)}</span>
         </button>
       {/each}
@@ -96,7 +95,7 @@
       <Icon name="folder" size={16} />
       <span>{library.musicDir?.split(/[\\/]/).pop()}</span>
     </button>
-    <ThemePicker />
+    <button class="icon-btn" class:on={nav.route.name === "appearance" && !nav.query} onclick={() => nav.go({ name: "appearance" })} title={t("look.title")} aria-label={t("look.title")}><Icon name="palette" size={16} /></button>
     <button class="icon-btn" class:on={nav.route.name === "settings" && !nav.query} onclick={() => nav.go({ name: "settings" })} title={t("nav.settings")}>
       <Icon name="settings" size={16} />
     </button>
@@ -134,13 +133,10 @@
   .chev.open {
     transform: rotate(90deg);
   }
-  .smart .dot {
-    width: 14px;
-    height: 14px;
-    border-radius: 4px;
-    flex: none;
-  }
+  .tile { width: 26px; height: 26px; border-radius: 6px; flex: none; }
+  .group .tile { margin: -3px; }
   .item.smart {
+    padding: 5px 11px;
     gap: 10px;
     justify-content: flex-start;
   }
@@ -158,7 +154,7 @@
     align-items: center;
     gap: 10px;
     padding: 4px 14px 18px;
-    font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    font-family: var(--display-font);
     font-size: 21px;
     font-weight: 700;
     letter-spacing: 0.01em;

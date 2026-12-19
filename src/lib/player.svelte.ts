@@ -79,6 +79,7 @@ class Player {
   index = $state(-1);
   playing = $state(false);
   time = $state(0);
+  playbackTime() { return DEMO ? this.time : this.cur.audio.currentTime; }
   duration = $state(0);
   volume = $state(0.8);
   muted = $state(false);
@@ -206,6 +207,12 @@ class Player {
 
   setEq(band: EqBand, db: number) {
     this.eq[band] = Math.round(Math.max(-12, Math.min(12, db)) * 2) / 2;
+    this.applyEq();
+  }
+
+  /** Reemplaza las tres bandas de una vez (ecualizador por salida). */
+  setEqAll(eq: Record<EqBand, number>) {
+    this.eq = { bass: eq.bass ?? 0, mid: eq.mid ?? 0, treble: eq.treble ?? 0 };
     this.applyEq();
   }
 

@@ -6,10 +6,13 @@ export type Route =
   | { name: "albums" }
   | { name: "album"; key: string }
   | { name: "artists" }
+  | { name:"genres"; genre?:string }
   | { name: "artist"; artist: string }
   | { name: "playlist"; id: number }
   | { name: "dj" }
   | { name: "stats" }
+  | { name: "appearance" }
+  | { name: "studio" }
   | { name: "settings" }
   | { name: "dupes" }
   | { name: "party" }

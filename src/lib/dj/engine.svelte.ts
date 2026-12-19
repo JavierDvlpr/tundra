@@ -1,3 +1,4 @@
+import { storeEnergy } from "../energy";
 import { t as tr } from "../i18n.svelte";
 import { api, fileUrl, type Track } from "../api";
 import { DEMO, demoBuffer } from "../demo";
@@ -22,7 +23,7 @@ interface Loop {
 const KILL_DB = -45;
 const CUES_KEY = (id: number) => `tundra.cues.${id}`;
 
-function analyze(data: Float32Array, sr: number): Promise<AnalyzeOut> {
+export function analyze(data: Float32Array, sr: number): Promise<AnalyzeOut> {
   return new Promise((resolve, reject) => {
     const w = new AnalyzeWorker();
     w.onmessage = (e: MessageEvent<AnalyzeOut>) => {
@@ -37,7 +38,7 @@ function analyze(data: Float32Array, sr: number): Promise<AnalyzeOut> {
   });
 }
 
-function monoMix(buf: AudioBuffer): Float32Array {
+export function monoMix(buf: AudioBuffer): Float32Array {
   const out = new Float32Array(buf.length);
   for (let c = 0; c < buf.numberOfChannels; c++) {
     const d = buf.getChannelData(c);
@@ -153,8 +154,13 @@ export class Deck {
 
   // ---------- Carga ----------
 
+  private loadId = 0;
+
   async load(t: Track) {
+    const id = ++this.loadId;
     this.stop();
+    if (this.recovering) this.recoverTempo();
+    if (this.autoLock) this.setKeylock(false);
     this.track = t;
     this.loading = true;
     this.error = null;
@@ -173,14 +179,15 @@ export class Deck {
         buf = demoBuffer(ctx, t.bpm ?? 120);
       } else {
         const bytes = await (await fetch(fileUrl(t.path))).arrayBuffer();
-        if (this.track !== t) return;
+        if (id !== this.loadId) return;
         buf = await ctx.decodeAudioData(bytes);
       }
-      if (this.track !== t) return;
+      if (id !== this.loadId) return;
       this.buffer = buf;
       this.duration = buf.duration;
       const r = await analyze(monoMix(buf), buf.sampleRate);
-      if (this.track !== t) return;
+      if (id !== this.loadId) return;
+      storeEnergy(t,r);
       this.waves = { rate: r.rate, low: r.low, mid: r.mid, high: r.high };
       if (r.bpm) {
         this.bpm = r.bpm;
@@ -202,9 +209,10 @@ export class Deck {
       this.position = this.cue;
       this.applyEcho();
     } catch (e) {
+      if (id !== this.loadId) return;
       this.error = tr("dj.loadError", { e: String(e) });
     } finally {
-      if (this.track === t) this.loading = false;
+      if (id === this.loadId) this.loading = false;
     }
   }
 
@@ -309,7 +317,57 @@ export class Deck {
     }
   }
 
+  private recovery = 0;
+  private autoLock = false;
+
+  get canLock() { return !!this.shifter; }
+  get recovering() { return this.recovery !== 0; }
+
+  lockForMix() {
+    if (!this.keylock && this.canLock) {
+      this.setKeylock(true);
+      this.autoLock = true;
+    }
+  }
+
+  private cancelRecovery() {
+    clearInterval(this.recovery);
+    this.recovery = 0;
+  }
+
+  recoverTempo() {
+    this.cancelRecovery();
+    const initial = this.pitch;
+    if (!initial || !this.playing) {
+      if (initial) this.writePitch(0);
+      if (this.autoLock) this.setKeylock(false);
+      return;
+    }
+    // De 4 a 8 compases con margen para pistas cortas.
+    const bars = Math.max(4, Math.min(8, Math.abs(initial) * 2));
+    const length = Math.min(bars * 240 / (this.bpm || 120), Math.max(1, (this.duration - this.now()) * .4));
+    let last = audioCtx().currentTime;
+    let elapsed = 0;
+    this.recovery = window.setInterval(() => {
+      const now = audioCtx().currentTime;
+      elapsed += Math.min(.1, now - last);
+      last = now;
+      const p = this.playing ? Math.min(1, elapsed / length) : 1;
+      const target = Math.round(initial * 50 * (1 + Math.cos(Math.PI * p))) / 100;
+      if (target !== this.pitch) this.writePitch(target);
+      if (!this.playing || elapsed >= length + .1) {
+        this.cancelRecovery();
+        if (this.autoLock) this.setKeylock(false);
+      }
+    }, 25);
+  }
+
   setPitch(p: number) {
+    this.cancelRecovery();
+    this.writePitch(p);
+  }
+
+  private writePitch(p: number) {
     this.reanchor();
     this.pitch = Math.max(-this.range, Math.min(this.range, Math.round(p * 100) / 100));
     this.source?.playbackRate.setValueAtTime(this.rate, audioCtx().currentTime);
@@ -427,6 +485,7 @@ export class Deck {
   }
 
   setKeylock(on: boolean) {
+    this.autoLock = false;
     this.keylock = on;
     if (!this.nodes || !this.shifter) return;
     const { trim, eq } = this.nodes;
@@ -690,8 +749,8 @@ class Mixer {
     return d === this.a ? this.b : this.a;
   }
 
-  setCrossfader(x: number) {
-    this.crossfader = Math.abs(x) < 0.03 ? 0 : x;
+  setCrossfader(x: number, snap = true) {
+    this.crossfader = snap && Math.abs(x) < 0.03 ? 0 : x;
     const t = ((this.crossfader + 1) / 2) * (Math.PI / 2); // curva de potencia constante
     this.a.setXfadeGain(Math.cos(t));
     this.b.setXfadeGain(Math.sin(t));

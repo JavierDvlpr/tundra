@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,9 +15,20 @@ pub const PORT: u16 = 8642;
 #[derive(Default)]
 struct Shared {
     state_json: String,
+    voters: HashSet<(IpAddr, u64)>,
     cover: Option<String>,
     /** Lista de canciones (JSON) para buscar desde el celular. */
     catalog: String,
+}
+
+impl Shared {
+    fn vote(&mut self, ip: IpAddr, id: u64) -> bool {
+        let Ok(data) = serde_json::from_str::<serde_json::Value>(&self.state_json) else {return false};
+        let Some(queue) = data["ballot"].as_array() else {return false};
+        let pending = |n| queue.iter().any(|item| item["id"].as_u64() == Some(n));
+        self.voters.retain(|(_, n)| pending(*n));
+        pending(id) && self.voters.insert((ip, id))
+    }
 }
 
 /// Control remoto: un servidor web chico en la red local, protegido con un código.
@@ -112,6 +123,17 @@ impl Remote {
                             if owner {
                                 let _ = app.emit("remote-command", Command { c, v });
                                 Response::empty(204).boxed()
+                            } else if c == "vote" {
+                                let vote = req.remote_addr().map(|a| a.ip()).zip(query(&url,"v").and_then(|id| id.parse::<u64>().ok()));
+                                if let Some((ip, id)) = vote {
+                                    let ok = shared.lock().map(|mut s| s.vote(ip,id)).unwrap_or(false);
+                                    if ok {
+                                        let _ = app.emit("remote-command", Command { c:"guest-vote".into(), v:Some(id as f64) });
+                                        Response::empty(204).boxed()
+                                    } else {
+                                        Response::empty(409).boxed()
+                                    }
+                                } else { Response::empty(400).boxed() }
                             } else if c == "queue" {
                                 let ip = req.remote_addr().map(|a| a.ip());
                                 let now = Instant::now();
@@ -157,6 +179,9 @@ impl Remote {
 
     pub fn set_party(&self, on: bool) {
         self.party.store(on, Ordering::Relaxed);
+        if !on {
+            if let Ok(mut s) = self.shared.lock() { s.voters.clear(); }
+        }
     }
 
     pub fn set_catalog(&self, json: String) {
@@ -170,5 +195,19 @@ impl Remote {
             s.state_json = state_json;
             s.cover = cover;
         }
+    }
+}
+
+#[cfg(test)]
+mod voting {
+    use super::*;
+    #[test]
+    fn only_pending_tracks_once_per_ip() {
+        let mut room = Shared { state_json: r#"{"ballot":[{"id":4}]}"#.into(), ..Default::default() };
+        let ip = IpAddr::from([192,168,1,2]);
+        assert!(!room.vote(ip,9));
+        assert!(room.vote(ip,4));
+        assert!(!room.vote(ip,4));
+        assert!(room.vote(IpAddr::from([192,168,1,3]),4));
     }
 }

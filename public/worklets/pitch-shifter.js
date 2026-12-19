@@ -13,6 +13,8 @@ class PitchShifter extends AudioWorkletProcessor {
     this.bufs = [new Float32Array(this.size), new Float32Array(this.size)];
     this.w = 0;
     this.phase = 0;
+    this.wet = 0;
+    this.fade = 1 / (sampleRate * .05);
   }
 
   read(buf, pos) {
@@ -34,6 +36,8 @@ class PitchShifter extends AudioWorkletProcessor {
         const src = input[c] || input[0];
         this.bufs[c][this.w & this.mask] = src ? src[n] : 0;
       }
+      // A velocidad natural, volver a la señal directa sin mezclar copias retardadas.
+      this.wet = ratio === 1 ? Math.max(0, this.wet - this.fade) : Math.min(1, this.wet + this.fade);
       this.phase = (this.phase + step) % 1;
       if (this.phase < 0) this.phase += 1;
       const p2 = (this.phase + 0.5) % 1;
@@ -43,7 +47,8 @@ class PitchShifter extends AudioWorkletProcessor {
       const r2 = this.w - p2 * this.win - 2;
       for (let c = 0; c < chans; c++) {
         const b = this.bufs[c];
-        output[c][n] = this.read(b, r1 + this.size) * g1 + this.read(b, r2 + this.size) * g2;
+        const shifted = this.read(b, r1 + this.size) * g1 + this.read(b, r2 + this.size) * g2;
+        output[c][n] = shifted * this.wet + b[this.w & this.mask] * (1 - this.wet);
       }
       this.w++;
     }

@@ -148,3 +148,23 @@ pub fn download(url: &str) -> Result<Vec<u8>, String> {
         .read_to_vec()
         .map_err(|e| e.to_string())
 }
+
+pub fn genre_tags(artist:String,title:String,duration:f64)->Result<Vec<String>,String>{
+    let q=format!("recording:\"{}\" AND artist:\"{}\"",title.replace('"',""),artist.replace('"',""));
+    let res:serde_json::Value=agent().get("https://musicbrainz.org/ws/2/recording/")
+        .query("query",&q).query("fmt","json").query("limit","8")
+        .call().map_err(|e|e.to_string())?.body_mut().read_json().map_err(|e|e.to_string())?;
+    let mut hits=Vec::new();
+    for r in res["recordings"].as_array().into_iter().flatten(){
+        if r["title"].as_str().unwrap_or("").to_lowercase()!=title.to_lowercase()
+            || !r["artist-credit"].as_array().into_iter().flatten().any(|a|a["name"].as_str().unwrap_or("").to_lowercase()==artist.to_lowercase())
+            || !r["length"].as_f64().is_some_and(|n|(n/1000.-duration).abs()<6.) {continue}
+        for t in r["tags"].as_array().into_iter().flatten(){
+            if let Some(v)=t["name"].as_str(){hits.push((t["count"].as_i64().unwrap_or(0),v.to_owned()))}
+        }
+    }
+    hits.sort_by(|a,b|b.cmp(a));
+    let mut names=Vec::new();
+    for (_,v) in hits {if !names.contains(&v){names.push(v)}}
+    Ok(names)
+}

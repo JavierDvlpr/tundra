@@ -14,6 +14,14 @@
 
   const tr = $derived(player.current);
   let hsl = $state<[number, number, number] | null>(null);
+  import { local as l } from "../locale";
+  let visual = $state(localStorage.getItem("tundra.visual") ?? "aurora");
+  /** Carátula como un vinilo que gira mientras suena. */
+  let vinyl = $state(localStorage.getItem("tundra.vinyl") === "1");
+  function toggleVinyl() {
+    vinyl = !vinyl;
+    localStorage.setItem("tundra.vinyl", vinyl ? "1" : "0");
+  }
   let canvas: HTMLCanvasElement | undefined = $state();
   let idle = $state(false);
   let full = $state(false);
@@ -59,7 +67,7 @@
       const dpr = window.devicePixelRatio || 1;
       const w = c.clientWidth;
       const h = c.clientHeight;
-      if (c.width !== Math.round(w * dpr)) {
+      if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
         c.width = Math.round(w * dpr);
         c.height = Math.round(h * dpr);
       }
@@ -93,6 +101,35 @@
         if (i < 6) low += levels[i] / 6;
       }
       bass = low;
+      if (visual==="off") {bass=0;return}
+      if (visual==="aurora") {
+        for(let band=0;band<4;band++){
+          const gradient=g.createLinearGradient(0,0,0,h);
+          gradient.addColorStop(0,`hsla(${hue+band*18},86%,72%,.56)`);
+          gradient.addColorStop(1,"transparent");
+          g.fillStyle=gradient;
+          g.beginPath();g.moveTo(0,h);
+          for(let i=0;i<N;i++){
+            const x=i*w/(N-1);
+            const y=h*(.72-band*.09-.12*Math.sin(i*.12+now*.00055+band)-levels[(i+band*5)%N]*.34);
+            g.lineTo(x,y);
+          }
+          g.lineTo(w,h);g.closePath();g.fill();
+        }
+        return;
+      }
+      if(visual==="orbit"){
+        g.translate(w/2,h*.99);
+        for(let i=0;i<N;i++){
+          const angle=Math.PI*(i/(N-1)-.5);
+          const r=h*.43;
+          g.strokeStyle=`hsla(${hue+i},85%,78%,.67)`;g.lineWidth=3;
+          g.beginPath();g.moveTo(Math.sin(angle)*r,-Math.cos(angle)*r);
+          const outer=r+h*(.04+levels[i]*.48);
+          g.lineTo(Math.sin(angle)*outer,-Math.cos(angle)*outer);g.stroke();
+        }
+        return;
+      }
       // Barras espejadas desde el centro de abajo hacia los lados.
       const bw = w / (N * 2);
       for (let i = 0; i < N; i++) {
@@ -123,6 +160,9 @@
       e.preventDefault();
       e.stopPropagation();
       player.toggle();
+    } else if (e.key.toLowerCase() === "v" && !e.ctrlKey) {
+      e.stopPropagation();
+      toggleVinyl();
     } else if (e.key.toLowerCase() === "f" && !e.ctrlKey) {
       e.stopPropagation();
       toggleFull();
@@ -144,6 +184,11 @@
   <div class="topbar">
     <span class="kicker">{t("np.title")}</span>
     <div class="tb-actions">
+      <select aria-label={l("Visualizador","Visualizer")} bind:value={visual} onchange={e=>localStorage.setItem("tundra.visual",e.currentTarget.value)}>
+        <option value="aurora">Aurora</option><option value="bars">{l("Espectro","Spectrum")}</option>
+        <option value="orbit">{l("Órbita","Orbit")}</option><option value="off">{l("Sin efectos","Off")}</option>
+      </select>
+      <button class="icon-btn" class:on={vinyl} onclick={toggleVinyl} title={l("Carátula de vinilo (V)","Vinyl cover (V)")} aria-pressed={vinyl}><Icon name="album" size={19} /></button>
       <button class="icon-btn" onclick={() => { ui.nowPlaying = false; ui.lyrics = true; }} title={t("player.lyrics")}><Icon name="lyrics" size={19} /></button>
       <button class="icon-btn" onclick={toggleFull} title={t("np.fullscreen")}><Icon name="expand" size={18} /></button>
       <button class="icon-btn" onclick={close} title={t("np.close")}><Icon name="x" size={20} /></button>
@@ -152,9 +197,19 @@
 
   {#if tr}
     <div class="stage">
-      <div class="art" style="transform: scale({1 + bass * 0.035})">
-        <Cover src={tr.cover} size="100%" radius={12} />
-      </div>
+      {#if vinyl}
+        <div class="vinyl-wrap" style="transform: scale({1 + bass * 0.02})">
+          <div class="vinyl" class:spinning={player.playing}>
+            <div class="label"><Cover src={tr.cover} size="100%" radius={999} /></div>
+            <span class="hole"></span>
+          </div>
+          <span class="sheen"></span>
+        </div>
+      {:else}
+        <div class="art" style="transform: scale({1 + bass * 0.035})">
+          <Cover src={tr.cover} size="100%" radius={12} />
+        </div>
+      {/if}
       <div class="info">
         <h1>{tr.title}</h1>
         <p class="artist">{tr.artist}</p>
@@ -190,6 +245,7 @@
 </div>
 
 <style>
+  select {border:1px solid #ffffff33;border-radius:18px;padding:6px 12px;color:white;background:#10131a9c;font:inherit}
   .np {
     position: fixed;
     inset: 0;
@@ -309,6 +365,63 @@
     box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
     border-radius: 12px;
     transition: transform 0.08s linear;
+  }
+  .vinyl-wrap {
+    position: relative;
+    width: min(50vh, 40vw);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+    transition: transform 0.08s linear;
+  }
+  .vinyl {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background:
+      repeating-radial-gradient(circle at 50% 50%, #0c0c0e 0 1.5px, #18181b 1.5px 3px),
+      #111;
+    display: grid;
+    place-items: center;
+    animation: spin 5.4s linear infinite;
+    animation-play-state: paused;
+  }
+  .vinyl.spinning {
+    animation-play-state: running;
+  }
+  .label {
+    width: 42%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    overflow: hidden;
+    box-shadow: 0 0 0 3px #0a0a0b, 0 0 0 5px rgba(255, 255, 255, 0.06);
+  }
+  .hole {
+    position: absolute;
+    width: 3.2%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: #050506;
+    box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.25);
+  }
+  /* Reflejo fijo: queda quieto mientras el disco gira, como la luz sobre un vinilo real. */
+  .sheen {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    pointer-events: none;
+    background: conic-gradient(from 20deg, transparent 0 8%, rgba(255, 255, 255, 0.1) 12%, transparent 18% 52%, rgba(255, 255, 255, 0.07) 58%, transparent 64%);
+    mask: radial-gradient(circle, transparent 21.5%, #000 22%);
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .vinyl {
+      animation: none;
+    }
   }
   .info {
     min-width: 0;

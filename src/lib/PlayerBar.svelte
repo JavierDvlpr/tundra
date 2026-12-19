@@ -88,6 +88,9 @@
     <div class="vol">
       <Slider value={player.muted ? 0 : player.volume} oninput={(v) => player.setVolume(v)} onchange={(v) => player.setVolume(v)} />
     </div>
+    <button class="icon-btn" class:on={ui.nowPlaying} onclick={() => (ui.nowPlaying = true)} disabled={!t} title={tr("np.open")}>
+      <Icon name="expand" size={18} />
+    </button>
     <button class="icon-btn" onclick={enterMini} title={tr("player.mini")}>
       <Icon name="mini" size={18} />
     </button>

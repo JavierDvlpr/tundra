@@ -10,99 +10,39 @@
   import Icon from "../Icon.svelte";
   import { DEMO } from "../demo";
 
-  interface Line {
-    time: number;
-    text: string;
-  }
-
-  let lyrics = $state<Lyrics | null>(null);
-  let loading = $state(false);
-  let hsl = $state<[number, number, number] | null>(null);
-  let box: HTMLDivElement | undefined = $state();
-  let userScrolled = 0;
-
-  const track = $derived(player.current);
-
-  /** "[01:23.45]texto" → líneas con tiempo. Una línea puede tener varios tiempos. */
-  function parseLrc(text: string): Line[] {
-    const out: Line[] = [];
-    let offset = 0;
-    for (const raw of text.split(/\r?\n/)) {
-      const off = raw.match(/^\[offset:\s*([+-]?\d+)\]/i);
-      if (off) offset = Number(off[1]) / 1000;
-      const stamps = [...raw.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g)];
-      if (!stamps.length) continue;
-      const txt = raw.replace(/\[[^\]]*\]/g, "").trim();
-      for (const m of stamps) out.push({ time: Number(m[1]) * 60 + Number(m[2].replace(":", ".")) - offset, text: txt });
-    }
-    return out.sort((a, b) => a.time - b.time);
-  }
-
-  /** Desfase guardado para esta canción, en segundos (positivo = letra más tarde). */
-  let offset = $state(0);
-  /** "edit" = pegando/editando texto; "tap" = sincronizando tocando cada línea. */
+  import { local as l } from "../locale";
+  import Stage from "../lyrics/Stage.svelte";
+  import { session } from "../lyrics/session.svelte";
+  import { presentation as p, modes, label, type Mode } from "../lyrics/profile.svelte";
+  import { parseLrc } from "../lyrics/parser";
+  const cfg=$derived(p.settings), track=$derived(player.current), lyrics=$derived(session.lyrics), lines=$derived(session.lines), offset=$derived(session.offset);
+  let panel=$state(false), name=$state("");
+  let hsl=$state<[number,number,number]|null>(null);
+  const hue=$derived(cfg.colors?hsl?.[0]??211:211);
+  function closeLyrics(){if(panel)panel=false;else ui.lyrics=false}
+  $effect(()=>{void track?.id;mode="view"});
   let mode = $state<"view" | "edit" | "tap">("view");
   let draft = $state("");
   let saving = $state(false);
   let tapLines = $state<string[]>([]);
+  let wordRows = $state<string[][]>([]);
   let taps = $state<number[]>([]);
-
-  const lines = $derived(lyrics?.synced ? parseLrc(lyrics.synced).map((l) => ({ ...l, time: l.time + offset })) : []);
-  const plain = $derived(lyrics?.plain ?? null);
-  const activeIdx = $derived.by(() => {
-    const now = player.time + 0.25;
-    let idx = -1;
-    for (let i = 0; i < lines.length; i++) {
-      if (lines[i].time <= now) idx = i;
-      else break;
-    }
-    return idx;
-  });
-
-  async function fetchLyrics(refresh = false) {
-    const tr = track;
-    if (!tr) return;
-    loading = true;
-    try {
-      const l = await api.lyrics(tr.id, prefs.lyricsOnline, refresh);
-      if (player.current?.id === tr.id) lyrics = l;
-    } catch {
-      if (player.current?.id === tr.id) lyrics = null;
-    } finally {
-      loading = false;
-    }
-  }
-
-  $effect(() => {
-    const id = track?.id;
-    lyrics = null;
-    offset = 0;
-    mode = "view";
-    if (id != null && !DEMO) api.lyricsOffset(id).then((ms) => player.current?.id === id && (offset = ms / 1000)).catch(() => {});
-    fetchLyrics();
-    box?.scrollTo({ top: 0 });
-  });
 
   $effect(() => {
     const src = track?.cover;
     hsl = null;
-    if (src) coverHsl(fileUrl(src)).then((c) => (hsl = c));
-  });
-
-  // Mantener la línea actual en el centro, salvo que el usuario esté desplazándose.
-  $effect(() => {
-    const i = activeIdx;
-    if (!box || i < 0 || Date.now() - userScrolled < 3000) return;
-    const el = box.querySelector<HTMLElement>(`[data-i="${i}"]`);
-    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    let alive=true;
+    if (src) coverHsl(fileUrl(src)).then((c) => { if(alive) hsl=c; });
+    return ()=>{alive=false};
   });
 
   let offsetTimer = 0;
   function nudge(d: number) {
-    offset = Math.round((offset + d) * 10) / 10;
+    session.offset = Math.round((offset + d) * 10) / 10;
     const id = track?.id;
     clearTimeout(offsetTimer);
-    if (id != null && !DEMO) offsetTimer = window.setTimeout(() => api.setLyricsOffset(id, Math.round(offset * 1000)).catch(() => {}), 400);
+    const ms=Math.round(offset*1000);
+    if (id != null && !DEMO) offsetTimer = window.setTimeout(() => api.setLyricsOffset(id, ms).catch(() => {}), 400);
   }
 
   /** Texto de la letra sin tiempos, para editarla o sincronizarla. */
@@ -128,8 +68,10 @@
     if (!tr) return;
     saving = true;
     try {
-      lyrics = DEMO ? { synced: /^\s*\[\d+:/m.test(text) ? text : null, plain: /^\s*\[\d+:/m.test(text) ? null : text, source: "manual" } : await api.saveLyrics(tr.id, text);
-      offset = 0;
+      if(player.current?.id!==tr.id)return;
+      const result = DEMO ? { synced: /^\s*\[\d+:/m.test(text) ? text : null, plain: /^\s*\[\d+:/m.test(text) ? null : text, source: "manual" as const } : await api.saveLyrics(tr.id, text);
+      if(player.current?.id!==tr.id)return;
+      session.lyrics=result;session.offset=0;
       mode = "view";
       player.flash(t("lyrics.saved"));
     } catch (e) {
@@ -140,9 +82,11 @@
   }
 
   /** Modo tocar: suena la canción y marcas cuándo empieza cada línea. */
-  function startTap(from?: string) {
-    const src = (from ?? plainText()).replace(/\[[^\]]*\]/g, "");
+  function startTap(from?: string, byWord=false) {
+    const src = (from ?? plainText()).replace(/\[[^\]]*\]/g, "").replace(/<\d+:\d+(?:[.:]\d+)?>/g,"");
     tapLines = src.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    wordRows = byWord ? tapLines.map(line=>line.split(/\s+/)) : [];
+    if(byWord) tapLines=wordRows.flat();
     if (!tapLines.length) return;
     taps = [];
     mode = "tap";
@@ -152,7 +96,7 @@
 
   function tap() {
     if (taps.length >= tapLines.length) return;
-    taps = [...taps, Math.max(0, player.time - 0.15)];
+    taps = [...taps, Math.max(taps.at(-1)??0, player.playbackTime() - 0.08)];
     if (taps.length === tapLines.length) finishTap();
   }
 
@@ -170,15 +114,25 @@
   };
 
   function finishTap() {
+    if (wordRows.length) {
+      let i=0;
+      draft=wordRows.map(row=>{
+        const start=stamp(taps[i]);
+        return start+row.map(word=>"<"+stamp(taps[i++]).slice(1,-1)+">"+word).join(" ");
+      }).join("\n");
+      mode="edit";
+      return;
+    }
     save(tapLines.map((l, i) => `${stamp(taps[i])}${l}`).join("\n"));
   }
 
   function onKey(e: KeyboardEvent) {
+    if (e.key==="Escape" && mode==="view") { e.stopImmediatePropagation();closeLyrics();return; }
     if (mode !== "tap") return;
     if (e.code === "Space" || e.key === "Enter" || e.key === "ArrowDown") {
       e.preventDefault();
       e.stopImmediatePropagation();
-      tap();
+      if(!e.repeat) tap();
     } else if (e.key === "Backspace" || e.key === "ArrowUp") {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -196,40 +150,40 @@
 
 <svelte:window onkeydowncapture={onKey} />
 
-<section class="lyrics" style="--lyr-bg: {backdropFor(hsl, themes.active.dark)}">
-  <header>
-    {#if track}
-      <Cover src={track.cover} size={48} radius={6} />
-      <div class="meta">
-        <strong>{track.title}</strong>
-        <span>{track.artist}</span>
-      </div>
-    {/if}
-    <div class="actions">
-      {#if sourceLabel}<span class="src">{sourceLabel}</span>{/if}
-      {#if mode === "view" && lines.length}
-        <div class="offset" title={t("lyrics.offsetTitle")}>
-          <button onclick={() => nudge(-0.5)} aria-label={t("lyrics.earlier")}>−</button>
-          <span class:moved={offset !== 0} ondblclick={() => nudge(-offset)} role="button" tabindex="-1" onkeydown={() => {}}>{offset > 0 ? "+" : ""}{offset.toFixed(1)} s</span>
-          <button onclick={() => nudge(0.5)} aria-label={t("lyrics.later")}>+</button>
-        </div>
-      {/if}
-      {#if track && mode === "view"}
-        {#if lyrics?.synced || lyrics?.plain}
-          <button class="icon-btn" onclick={() => startTap()} title={t("lyrics.tapTitle")}><Icon name="clock" size={17} /></button>
-        {/if}
-        <button class="icon-btn" onclick={startEdit} title={t("lyrics.editTitle")}><Icon name="edit" size={17} /></button>
-      {/if}
-      <button class="icon-btn" onclick={() => fetchLyrics(true)} title={t("lyrics.reload")} disabled={loading}>
-        <Icon name="refresh" size={17} />
-      </button>
-      <button class="icon-btn" onclick={() => (ui.lyrics = false)} title={t("common.close")}>
-        <Icon name="x" size={18} />
-      </button>
-    </div>
-  </header>
 
-  <div class="scroll" bind:this={box} onwheel={() => (userScrolled = Date.now())}>
+<section class="lyrics" class:compact={cfg.mode==="compact"&&mode==="view"} class:ambient={cfg.colors&&["immersive","canvas","visual","cinema"].includes(cfg.mode)} style="--h:{hue}">
+<header>
+  {#if cfg.mode!=="compact"}<strong>{track?.title}<small> {track?.artist}</small></strong>{/if}
+  {#if mode==="view"}
+    <select aria-label="Vista de letras" value={cfg.mode} onchange={e=>{const v=e.currentTarget.value;if(v==="floating"){e.currentTarget.value=cfg.mode;void session.float()}else p.patch({mode:v as Mode})}}>
+      {#each modes as id}<option value={id}>{label(id)}</option>{/each}
+      <option value="floating">{label("floating")}</option>
+    </select>
+    <button class="icon-btn" title={l("Personalizar letras","Customize lyrics")} onclick={()=>panel=!panel}><Icon name="sliders" size={18}/></button>
+  {/if}
+  <button class="icon-btn" aria-label="Cerrar" onclick={()=>{panel=false;ui.lyrics=false}}>✕</button>
+</header>
+{#if panel}
+ <aside>
+  <b>{l("Personalizar letras","Customize lyrics")}</b>
+  <div class="preview" style="text-align:{cfg.align};font-size:{cfg.font}px;background:hsl({hue} 40% 23%)">Horizonte</div>
+  <label>{cfg.font}px <input type="range" min="16" max="60" value={cfg.font} oninput={e=>p.patch({font:+e.currentTarget.value})}/></label>
+  <select aria-label="Alineación" value={cfg.align} onchange={e=>p.patch({align:e.currentTarget.value})}>
+   <option value="left">Izquierda</option><option value="center">Centro</option><option value="right">Derecha</option>
+  </select>
+  <label><input type="checkbox" checked={cfg.dim} onchange={()=>p.patch({dim:!cfg.dim})}/> Atenuar líneas inactivas</label>
+  <label><input type="checkbox" checked={cfg.colors} onchange={()=>p.patch({colors:!cfg.colors})}/> Colores de la carátula</label>
+  <div><input placeholder="Nombre del perfil" bind:value={name}/><button onclick={()=>{p.save(name);name=""}}>Guardar</button></div>
+  {#each Object.entries(p.profiles) as [key,value]}<div><button onclick={()=>p.patch(value)}>{key}</button><button aria-label="Eliminar perfil" onclick={()=>p.drop(key)}>×</button></div>{/each}
+  {#if track}
+  <b>Sincronización · {sourceLabel||lyrics?.source||"Local"}</b>
+  {#if lines.length}<div><button onclick={()=>nudge(-.1)}>−</button>{offset.toFixed(1)} s<button onclick={()=>nudge(.1)}>+</button></div>{/if}
+  <div><button onclick={()=>{panel=false;startEdit()}}>Editar</button><button onclick={()=>session.load(true)}>{t("lyrics.reload")}</button></div>
+  {#if plainText()}<div><button onclick={()=>{panel=false;startTap()}}>Marcar líneas</button><button onclick={()=>{panel=false;startTap(undefined,true)}}>Marcar palabras</button></div>{/if}
+  {/if}
+  {#if ui.floating}<button onclick={()=>session.dismiss()}>Cerrar flotante</button>{/if}
+ </aside>
+{/if}
     {#if !track}
       <p class="empty-msg">{t("lyrics.nothing")}</p>
     {:else if mode === "edit"}
@@ -259,7 +213,7 @@
       </div>
     {:else if mode === "tap"}
       <div class="tap">
-        <p class="tap-help">{t("lyrics.tapHelp")}</p>
+        <p class="tap-help">{wordRows.length?l("Pulsa Espacio al comenzar cada palabra. Al terminar, revisa los tiempos y guarda.","Press Space at the start of each word. Review the timestamps and save when finished."):t("lyrics.tapHelp")}</p>
         <div class="tap-lines">
           {#each tapLines as l, i (i)}
             {#if i >= taps.length - 2 && i <= taps.length + 3}
@@ -274,149 +228,33 @@
           <button class="pill" onclick={() => (mode = "view")}>{t("playlist.cancel")}</button>
         </div>
       </div>
-    {:else if loading && !lyrics}
+    {:else if session.loading && !lyrics}
       <p class="empty-msg">{t("lyrics.searching")}</p>
     {:else if lyrics?.source === "instrumental"}
       <p class="empty-msg">♪ {t("lyrics.instrumental")} ♪</p>
-    {:else if lines.length}
-      <div class="lines">
-        {#each lines as line, i (i)}
-          <button
-            class="line"
-            class:active={i === activeIdx}
-            class:past={i < activeIdx}
-            data-i={i}
-            onclick={() => {
-              userScrolled = 0;
-              player.seek(Math.max(0, line.time));
-            }}
-          >
-            {line.text || "♪"}
-          </button>
-        {/each}
-      </div>
-    {:else if plain}
-      <div class="plain">{plain}</div>
+    {:else if lines.length || lyrics?.plain}
+      <Stage {hue}/>
     {:else}
-      <div class="empty-msg">
-        <p>{t("lyrics.notFound")}</p>
-        <p class="hint">{prefs.lyricsOnline ? t("lyrics.hint") : t("lyrics.hintOffline")}</p>
-        <div class="ed-tools center">
-          <button class="pill" onclick={searchWeb}><Icon name="search" size={15} /> {t("lyrics.searchWeb")}</button>
-          <button class="pill primary" onclick={startEdit}><Icon name="edit" size={15} /> {t("lyrics.addOwn")}</button>
-        </div>
-      </div>
+      <button class="empty-msg" onclick={startEdit}>{t("lyrics.pasteHelp")}</button>
     {/if}
-  </div>
 </section>
-
 <style>
-  .lyrics {
-    position: absolute;
-    inset: 0;
-    z-index: 6;
-    display: flex;
-    flex-direction: column;
-    background: var(--lyr-bg);
-    transition: background 0.6s;
-  }
-  header {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 14px 20px;
-  }
-  .meta {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-  .meta strong {
-    font-size: 15px;
-  }
-  .meta span {
-    font-size: 13px;
-    color: var(--text-2);
-  }
-  .actions {
-    margin-left: auto;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .src {
-    font-size: 12px;
-    color: var(--text-2);
-    margin-right: 6px;
-  }
-  .scroll {
-    flex: 1;
-    overflow-y: auto;
-    padding: 8vh 48px 40vh;
-    mask-image: linear-gradient(transparent, #000 10%, #000 85%, transparent);
-  }
-  .lines {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    max-width: 820px;
-  }
-  .line {
-    text-align: left;
-    font-size: clamp(22px, 2.6vw, 34px);
-    font-weight: 800;
-    line-height: 1.3;
-    padding: 6px 0;
-    color: color-mix(in srgb, var(--text) 38%, transparent);
-    transition: color 0.25s, transform 0.25s;
-    transform-origin: left center;
-  }
-  .line.past {
-    color: color-mix(in srgb, var(--text) 62%, transparent);
-  }
-  .line.active {
-    color: var(--text);
-    transform: scale(1.02);
-  }
-  .line:hover {
-    color: var(--text);
-  }
-  .plain {
-    white-space: pre-wrap;
-    font-size: 22px;
-    font-weight: 700;
-    line-height: 1.6;
-    max-width: 820px;
-  }
-  .offset {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    background: rgba(0, 0, 0, 0.18);
-    border-radius: 16px;
-    padding: 2px;
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-  }
-  .offset button {
-    width: 26px;
-    height: 26px;
-    border-radius: 50%;
-    font-size: 16px;
-    font-weight: 700;
-  }
-  .offset button:hover {
-    background: rgba(255, 255, 255, 0.15);
-  }
-  .offset span {
-    min-width: 46px;
-    text-align: center;
-    opacity: 0.7;
-  }
-  .offset span.moved {
-    opacity: 1;
-    font-weight: 700;
-  }
+.lyrics{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;background:var(--surface);overflow:hidden}
+.lyrics.compact{position:relative;flex:0 0 clamp(280px,32%,460px);border-left:1px solid var(--border)}
+.ambient{color:white;background:linear-gradient(125deg,hsl(var(--h) 48% 14%),hsl(calc(var(--h) + 42) 55% 32%),hsl(var(--h) 60% 17%));background-size:240% 240%;animation:drift 15s ease-in-out infinite alternate}
+@keyframes drift{to{background-position:100% 100%}}
+@media(prefers-reduced-motion:reduce){.ambient{animation:none}}
+header,aside div,aside label{display:flex;align-items:center;gap:10px}
+header{padding:14px 20px;justify-content:flex-end}
+header strong{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+small{opacity:.68;margin-left:10px}
+aside{position:absolute;right:10px;top:62px;z-index:10;max-height:calc(100% - 74px);overflow:auto;background:var(--surface);color:var(--text);width:min(346px,94%);box-shadow:0 16px 60px #0004;border-radius:18px;display:grid;gap:14px;padding:20px}
+aside div{justify-content:space-between}
+aside button{padding:7px 10px;background:var(--hover);border-radius:9px;overflow-wrap:anywhere}
+aside input:not([type=checkbox]){min-width:0;flex:1}
+aside .preview{display:block;color:white;padding:16px 10px;border-radius:12px;font-weight:700;overflow:hidden}
+.empty-msg{margin:auto;padding:24px}
+.editor,.tap{padding:20px;min-height:0;overflow:auto}
   .pill {
     display: inline-flex;
     align-items: center;

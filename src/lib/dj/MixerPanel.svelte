@@ -34,8 +34,8 @@
     <Knob label={t("mix.filter")} value={d.filter} min={-1} max={1} def={0} size={34} format={filt} onchange={(v) => d.setFilter(v)} />
     <Knob label={t("mix.echo")} value={d.echo} min={0} max={1} def={0} size={34} bipolar={false} format={(v) => `${Math.round(v * 100)}%`} onchange={(v) => d.setEcho(v)} />
     <div class="fader">
-      <VSlider value={d.fader} min={0} max={1} def={1} height={110} onchange={(v) => d.setFader(v)} />
-      <Meter analyser={d.meter} height={110} />
+      <VSlider value={d.fader} min={0} max={1} def={1} height={85} onchange={(v) => d.setFader(v)} />
+      <Meter analyser={d.meter} height={85} />
     </div>
   </div>
 {/snippet}
@@ -45,7 +45,7 @@
     {@render strip(mixer.a)}
     <div class="master">
       <Knob label={t("mix.master")} value={mixer.master} min={0} max={1} def={0.9} size={38} bipolar={false} format={(v) => `${Math.round(v * 100)}%`} onchange={(v) => mixer.setMaster(v)} />
-      <Meter analyser={mixer.masterMeter} height={300} />
+      <Meter analyser={mixer.masterMeter} height={232} />
     </div>
     {@render strip(mixer.b)}
   </div>
@@ -91,10 +91,19 @@
     gap: 6px;
   }
   .strip {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
+    display:grid;
+    grid-template-columns: repeat(2, 58px);
+    align-items:center;
+    justify-items:center;
+    gap: 4px 6px;
+  }
+  .strip .ch,.strip .fader {grid-column:1/-1}
+  .strip .kill {right:-10px}
+  .strip:last-child {--accent:#ffae74}
+  .strip .ch {color:var(--accent)}
+  @media(max-width:1100px){
+    .strip {grid-template-columns:repeat(2,48px);gap:4px}
+    .strip .kill {right:-4px}
   }
   .ch {
     font-weight: 800;

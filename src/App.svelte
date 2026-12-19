@@ -13,6 +13,7 @@
   import Home from "./lib/views/Home.svelte";
   import Songs from "./lib/views/Songs.svelte";
   import Albums from "./lib/views/Albums.svelte";
+  import Genres from "./lib/views/Genres.svelte";
   import Artists from "./lib/views/Artists.svelte";
   import AlbumView from "./lib/views/AlbumView.svelte";
   import ArtistView from "./lib/views/ArtistView.svelte";
@@ -27,17 +28,23 @@
   import { ui } from "./lib/ui.svelte";
   import { stats } from "./lib/stats.svelte";
   import { likes } from "./lib/likes.svelte";
+  import { outputEq } from "./lib/audio/outputs.svelte";
   import { lastfm } from "./lib/lastfm.svelte";
   import { updates } from "./lib/updates.svelte";
   import { integrations } from "./lib/integrations.svelte";
   import { enterMini, exitMini } from "./lib/miniwindow";
   import MiniPlayer from "./lib/MiniPlayer.svelte";
+  import { session } from "./lib/lyrics/session.svelte";
+  import { onDestroy } from "svelte";
+  onDestroy(session.connect());
   import LyricsView from "./lib/views/LyricsView.svelte";
   import NowPlaying from "./lib/views/NowPlaying.svelte";
   import DupesView from "./lib/views/DupesView.svelte";
   import PartyView from "./lib/views/PartyView.svelte";
   import ImportDialog from "./lib/ImportDialog.svelte";
   import StatsView from "./lib/views/StatsView.svelte";
+  import Design from "./lib/Design.svelte";
+  import Appearance from "./lib/ThemePicker.svelte";
   import SettingsView from "./lib/views/SettingsView.svelte";
   import SmartView from "./lib/views/SmartView.svelte";
   import TagEditor from "./lib/TagEditor.svelte";
@@ -57,6 +64,7 @@
     await library.init();
     stats.load();
     likes.load();
+    outputEq.start();
     lastfm.start();
     updates.start();
     integrations.start();
@@ -129,7 +137,7 @@
     if (nav.route.name === "dj" && !nav.query) return; // el modo DJ tiene sus propios atajos
     if (ui.editing || ui.coverFor || ui.nowPlaying || ui.importing) return;
     const el = e.target as HTMLElement | null;
-    const typing = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+    const typing = !!el && (el.tagName === "SELECT" || el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
     if (e.ctrlKey && e.key.toLowerCase() === "f") {
       e.preventDefault();
       search?.focus();
@@ -212,6 +220,8 @@
             <Albums />
           {:else if nav.route.name === "artists"}
             <Artists />
+          {:else if nav.route.name === "genres"}
+            {#key nav.route.genre}<Genres genre={nav.route.genre}/>{/key}
           {:else if nav.route.name === "album"}
             {#key nav.route.key}<AlbumView key={nav.route.key} />{/key}
           {:else if nav.route.name === "artist"}
@@ -228,6 +238,10 @@
             <DupesView />
           {:else if nav.route.name === "settings"}
             <SettingsView />
+          {:else if nav.route.name === "appearance"}
+            <Appearance />
+          {:else if nav.route.name === "studio"}
+            <Design />
           {/if}
         </div>
       </main>
@@ -259,7 +273,7 @@
     flex: 1;
     display: flex;
     gap: 8px;
-    padding: 8px 8px 0;
+    padding: 8px;
     min-height: 0;
   }
   .main {
@@ -270,6 +284,8 @@
     border-radius: var(--radius);
     overflow: hidden;
   }
+  .main:has(> :global(.lyrics.compact)) {display:flex;flex-direction:row-reverse}
+  .main:has(> :global(.lyrics.compact)) .main-scroll {flex:1;min-width:0}
   .main-scroll {
     height: 100%;
     overflow-y: auto;

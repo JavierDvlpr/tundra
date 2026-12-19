@@ -4,8 +4,10 @@
   import { player } from "../player.svelte";
   import { prefs } from "../prefs.svelte";
   import { integrations } from "../integrations.svelte";
+  import { presentation } from "../lyrics/profile.svelte";
   import { ui } from "../ui.svelte";
   import Cover from "../Cover.svelte";
+  import { local as l } from "../locale";
   import Icon from "../Icon.svelte";
 
   const on = $derived(prefs.party && prefs.remote);
@@ -37,10 +39,11 @@
 <div class="view party">
   <header class="ph">
     <div>
-      <span class="kicker"><Icon name="party" size={14} /> {on ? t("party.live") : t("nav.party")}</span>
+      {#if on}<span class="kicker">{t("party.live")}</span>{/if}
       <h1 class="view-title">{t("nav.party")}</h1>
       <p class="intro">{t("party.intro")}</p>
     </div>
+    <button class="sing" disabled={!player.current} title={l("Reproduce una canción para cantar","Play a track to sing")} onclick={()=>{presentation.patch({mode:"karaoke"});ui.lyrics=true}}>Karaoke</button>
     <button class="go" class:on onclick={toggle}>{on ? t("party.stop") : t("party.start")}</button>
   </header>
 
@@ -73,12 +76,14 @@
       {/if}
 
       <h2>{t("party.upNext")}</h2>
+      {#if on}<p class="small">{l("Voten desde el QR · un voto por pista y dirección IP","Scan to vote · one vote per track and IP")}</p>{/if}
       {#if upNext.length}
         <ol class="list">
           {#each upNext as it (it.uid)}
             <li class:guest={guestIds.has(it.track.id)}>
               <Cover src={it.track.cover} size={36} radius={4} />
               <span class="tx"><b>{it.track.title}</b><small>{it.track.artist}</small></span>
+              {#if on}<strong class="votes">↑ {integrations.votes[it.uid]??0}</strong>{/if}
               {#if guestIds.has(it.track.id)}<span class="tag"><Icon name="phone" size={12} /></span>{/if}
             </li>
           {/each}
@@ -115,6 +120,16 @@
 {/if}
 
 <style>
+  .party {container-type:inline-size;min-height:100%;--text:#f8f6ff;--text-2:#ccc7ed;--muted:#b6afd6;--accent:#6ef5d7;--surface-2:#171431cc;--line:#ffffff21;--hover:#ffffff16;--play-bg:#79f4d7;--play-fg:#081d24;color:var(--text);background:radial-gradient(ellipse at 5% 0%,#672972,transparent 52%),radial-gradient(ellipse at 96% 75%,#104567,transparent 56%),#100d21;background-size:140% 140%;animation:partyGlow 14s ease-in-out infinite alternate}
+  @keyframes partyGlow {to{background-position:100% 100%}}
+  @media(prefers-reduced-motion:reduce){.party{animation:none}}
+  .party .ph {align-items:center;flex-wrap:wrap;padding-top:14px}
+  .ph>div {flex:1;min-width:210px}
+  .sing {padding:12px 22px;border:1px solid #ffffff60;border-radius:26px;font-weight:700}
+  .sing:disabled {opacity:.5}
+  .votes {color:var(--accent);white-space:nowrap}
+  .party section {border:1px solid var(--line);backdrop-filter:blur(14px)}
+
   .ph {
     display: flex;
     align-items: flex-end;
@@ -164,7 +179,7 @@
     gap: 16px;
     padding-bottom: 24px;
   }
-  @media (max-width: 1100px) {
+  @container (max-width: 930px) {
     .grid {
       grid-template-columns: 1fr 1fr;
     }
@@ -312,5 +327,9 @@
     text-align: center;
     font-size: 16px;
     margin: 0;
+  }
+  @container (max-width:580px) {
+    .grid {grid-template-columns:minmax(0,1fr)}
+    .qr-card {grid-row:auto}
   }
 </style>

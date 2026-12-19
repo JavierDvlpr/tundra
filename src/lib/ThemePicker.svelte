@@ -1,17 +1,17 @@
 <script lang="ts">
   import { THEMES, themes, type Theme } from "./themes.svelte";
-  import { LANGS, i18n, t, type Key } from "./i18n.svelte";
-  import Icon from "./Icon.svelte";
-
-  let open = $state(false);
-  let el = $state<HTMLDivElement>();
+  import { t, type Key } from "./i18n.svelte";
+  import { prefs } from "./prefs.svelte";
+  import { nav } from "./nav.svelte";
+  import { local as l } from "./locale";
+  import Toggle from "./controls/Toggle.svelte";
+  let filter = $state<"all" | "dark" | "light">("all");
   const auto = $derived(THEMES.find((t) => t.id === (themes.systemDark ? "hielo-noche" : "hielo"))!);
 </script>
 
-<svelte:window onpointerdown={(e) => { if (open && el && !el.contains(e.target as Node)) open = false; }} />
 
 {#snippet tile(id: string, name: string, th: Theme)}
-  <button class="tile" class:on={themes.choice === id} onclick={() => themes.set(id)} title={name}>
+  <button class="tile" data-theme={id} aria-pressed={themes.chosen === id} class:on={themes.chosen === id} onclick={() => themes.set(id)} title={name}>
     <div class="pre" style:background={th.bg}>
       <div class="side" style:background={th.surface}></div>
       <div class="body" style:background={th.surface}>
@@ -25,69 +25,52 @@
   </button>
 {/snippet}
 
-<div class="wrap" bind:this={el}>
-  <button class="icon-btn" class:on={open} onclick={() => (open = !open)} title={t("look.title")}><Icon name="palette" size={16} /></button>
-  {#if open}
-    <div class="pop">
-      <h3>{t("look.language")}</h3>
-      <div class="langs">
-        {#each LANGS as l (l.id)}
-          <button class:on={i18n.lang === l.id} onclick={() => i18n.set(l.id)}>{l.name}</button>
-        {/each}
-      </div>
-      <h3>{t("look.theme")}</h3>
-      <div class="grid">
-        {@render tile("auto", t("theme.auto"), auto)}
-        {#each THEMES as th (th.id)}
-          {@render tile(th.id, t(`theme.${th.id}` as Key), th)}
-        {/each}
-      </div>
-      <p class="hint">{t("look.autoHint")}</p>
-    </div>
-  {/if}
+<div class="view appearance">
+  <header>
+    <h1 style="margin-right:auto" class="view-title">{t("look.title")}</h1>
+    <button class="btn studio" onclick={()=>nav.go({name:"studio"})}>{l("Estudio de temas","Theme studio")} ↗</button>
+    <button class="btn" onclick={() => {themes.reset(); prefs.dynamicColors = false; filter = "all";}}>{t("look.reset")}</button>
+  </header>
+  <div class="controls">
+    <div>{t("settings.dynamic")}<Toggle checked={prefs.dynamicColors} label={t("settings.dynamic")} onchange={v => prefs.dynamicColors = v}/></div>
+    <div>{t("look.compact")}<Toggle checked={themes.compact} label={t("look.compact")} onchange={v => themes.layout(v,themes.radius)}/></div>
+    <label>{t("look.radius")} <input type="range" min="0" max="20" step="2" value={themes.radius} oninput={e => themes.layout(themes.compact,e.currentTarget.valueAsNumber)}/> {themes.radius}px</label>
+  </div>
+  <header>
+    <h2>{t("look.theme")}</h2>
+    <nav>
+      {#each ["all","light","dark"] as mode}
+        <button aria-pressed={filter === mode} onclick={() => filter = mode as typeof filter}>{t(`look.${mode}` as Key)}</button>
+      {/each}
+    </nav>
+  </header>
+
+  <div class="grid">
+    {#if filter === "all"}{@render tile("auto", t("theme.auto"), auto)}{/if}
+    {#if themes.design.custom}{@render tile("custom", themes.design.custom.name, themes.design.custom)}{/if}
+    {#each THEMES.filter(th => filter === "all" || th.dark === (filter === "dark")) as th (th.id)}
+      {@render tile(th.id, t(`theme.${th.id}` as Key), th)}
+    {/each}
+  </div>
+  <p class="hint">{t("look.autoHint")}</p>
 </div>
 
 <style>
-  .wrap {
-    position: relative;
-  }
-  .pop {
-    position: absolute;
-    left: -8px;
-    bottom: 40px;
-    width: 400px;
-    background: var(--surface-2);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    box-shadow: var(--shadow);
-    padding: 14px;
-    z-index: 60;
-  }
-  h3 {
-    font-size: 15px;
-    margin-bottom: 10px;
-  }
-  .langs {
-    display: flex;
-    gap: 6px;
-    margin-bottom: 16px;
-  }
-  .langs button {
-    padding: 6px 14px;
-    border-radius: 16px;
-    background: var(--hover);
-    font-size: 13px;
-  }
-  .langs button.on {
-    background: var(--accent);
-    color: var(--surface);
-    font-weight: 600;
-  }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 8px;
-  }
+  .appearance button.studio {background:var(--play-bg);color:var(--play-fg);padding:9px 16px}
+  .appearance button.studio:hover {background:var(--play-bg);filter:brightness(1.13)}
+  .tile[data-theme=crystal] .pre {background:linear-gradient(135deg,#95c0fc,#8aeee8,#c0b5ff)!important}
+  .tile[data-theme=crystal] .pre div {background:#ffffff64!important;box-shadow:inset 0 1px 1px white;border-radius:9px}
+  .tile[data-theme=immersive] .pre {background:linear-gradient(135deg,#84468e,#302054,#26798b)!important}
+  .tile[data-theme=immersive] .pre div {background:#23174766!important}
+
+  header,.controls,.controls div,label { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; }
+  .controls { padding:16px 0; border-block:1px solid var(--line); margin-bottom:22px; }
+  input { accent-color:var(--accent-strong); width:100px; }
+  h2 { font-size:17px; }
+  nav { background:var(--bg); padding:3px; border-radius:8px; }
+  nav button { padding:5px 12px; font-size:13px; border-radius:6px; }
+  nav button[aria-pressed="true"] { background:var(--surface-2); box-shadow:0 1px 3px #0002; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(154px,1fr)); gap:12px; margin-top:16px; }
   .tile {
     display: flex;
     flex-direction: column;
@@ -103,7 +86,7 @@
     border-color: var(--accent);
   }
   .pre {
-    height: 52px;
+    height: 85px;
     border-radius: 5px;
     padding: 4px;
     display: flex;
@@ -117,7 +100,7 @@
   .body {
     flex: 1;
     border-radius: 3px;
-    padding: 5px;
+    padding: 10px;
     display: flex;
     flex-direction: column;
     gap: 3px;
@@ -147,7 +130,7 @@
     border-radius: 2px;
   }
   .nm {
-    font-size: 11.5px;
+    font-size: 13px;
     font-weight: 600;
     color: var(--text-2);
     text-align: center;

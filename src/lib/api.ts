@@ -33,7 +33,7 @@ export interface Play {
 export interface Lyrics {
   synced: string | null;
   plain: string | null;
-  source: "lrc" | "tag" | "lrclib" | "instrumental" | "manual";
+  source: "txt" | "ttml" | "lrc" | "tag" | "lrclib" | "instrumental" | "manual";
 }
 
 export interface TagEdit {

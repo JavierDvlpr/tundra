@@ -1,5 +1,6 @@
 /* Tundra — paleta fría (teclado AULA F75 Max): blanco, gris frío, azul pizarra, navy carbón. */
 :root {
+  --display-font: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --bg: #e7ebef;
   --surface: #f7f9fa;
   --surface-2: #ffffff;
@@ -56,7 +57,7 @@ input {
 h1,
 h2,
 h3 {
-  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  font-family: var(--display-font);
   margin: 0;
   letter-spacing: -0.01em;
 }
@@ -156,13 +157,15 @@ h3 {
   padding: 8px 28px 40px;
 }
 .view-title {
-  font-size: 28px;
-  font-weight: 700;
+  font-size: 31px;
+  font-weight: 800;
   margin: 16px 0 20px;
 }
 .section-title {
-  font-size: 20px;
-  font-weight: 700;
+  color:var(--text);
+  letter-spacing:-.028em;
+  font-size: 23px;
+  font-weight: 800;
   margin: 28px 0 14px;
 }
 .empty {
@@ -170,3 +173,92 @@ h3 {
   padding: 48px 0;
   text-align: center;
 }
+
+.main-scroll .view:not(.party,.settings) {container-type:inline-size}
+.view .grid:has(> .card) {grid-template-columns:repeat(7,minmax(0,1fr))}
+@container (max-width:1340px){.view .grid:has(> .card){grid-template-columns:repeat(6,minmax(0,1fr))}}
+@container (max-width:925px){.view .grid:has(> .card){grid-template-columns:repeat(5,minmax(0,1fr))}}
+@container (max-width:775px){.view .grid:has(> .card){grid-template-columns:repeat(4,minmax(0,1fr))}}
+@container (max-width:610px){.view .grid:has(> .card){grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container (max-width:460px){.view .grid:has(> .card){grid-template-columns:repeat(2,minmax(0,1fr))}}
+html.glass body {
+  background:radial-gradient(ellipse at 15% 10%,#e1fdff,transparent 42%),radial-gradient(ellipse at 85% 15%,#91b8ff,transparent 55%),radial-gradient(ellipse at 25% 90%,#b5a9ff,transparent 55%),linear-gradient(140deg,#8cbeee,#84e3db);
+}
+html.glass #app :is(.main,.side,footer.bar,.queue,.dj .deck,.dj .mixer,.dj .browser,.dj .automation) {
+  background:linear-gradient(135deg,#ffffff91,#f1fbff59 48%,#ffffff6e);
+  backdrop-filter:blur(28px) saturate(150%);
+  box-shadow:inset 0 1px 1px #fffe,inset 1px 0 1px #fff9,inset 0 -1px 1px #fff7,0 5px 18px #1b48841a;
+  border-radius:20px;
+}
+html.glass #app :is(.search,.discovery,.item.active,.card:hover,.main-scroll .topbar){background:#ffffff52;box-shadow:inset 0 1px 0 #fffd}
+html.glass #app .play-btn {box-shadow:inset 0 2px 4px #ffffff69,0 5px 13px #1846853b}
+html.immersive body {background:radial-gradient(ellipse at left top,var(--song-glow),transparent 75%),var(--bg)}
+html.immersive #app :is(.main,.side,footer.bar,.dj .deck,.dj .mixer,.dj .browser,.dj .automation) {
+  background:linear-gradient(135deg,color-mix(in srgb,var(--song-glow) 27%,var(--surface)),color-mix(in srgb,var(--song-bloom) 24%,var(--surface)));
+}
+html.immersive #app :is(.main,.side,.card,.item,footer.bar,.play-btn,.search,.topbar) {transition:color .55s,background-color .55s,border-color .55s}
+html.immersive #app .view-title {text-shadow:0 5px 32px color-mix(in srgb,var(--accent) 30%,transparent)}
+
+:is(.studio,.appearance,.discovery,.heading,.panels details,.modal) .btn {display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:600;color:var(--text);padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2)}
+:is(.studio,.appearance,.discovery,.heading,.panels details) .btn:hover {background:var(--active)}
+:is(.studio,.appearance,.discovery,.heading,.panels details) .btn:disabled {opacity:.45}
+:is(.discovery,.heading) .btn.primary {background:var(--play-bg);color:var(--play-fg)}
+
+#app button:focus-visible,#app select:focus-visible,#app input:focus-visible {outline:2px solid var(--accent-strong);outline-offset:3px}
+#app button:not(:disabled):active {filter:brightness(.91)}
+#app button.btn {display:inline-flex;align-items:center;justify-content:center;gap:7px;font:600 13px var(--display-font);padding:8px 14px;border-radius:9px;border:1px solid var(--line);background:var(--surface-2);color:var(--text);transition:background .15s,box-shadow .15s}
+#app button.btn:hover {background:var(--active)}
+#app button.btn.primary,#app button.btn.studio {background:var(--play-bg);color:var(--play-fg);border-color:transparent}
+#app button.btn:disabled {opacity:.5;cursor:default}
+#app input[type=checkbox] {appearance:none;vertical-align:middle;display:inline-grid;place-content:center;flex:none;width:17px;height:17px;margin:0 4px 0 0;padding:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--surface-2);cursor:pointer}
+#app input[type=checkbox]:checked {background:var(--play-bg);border-color:var(--play-bg)}
+#app input[type=checkbox]:checked::after {content:"";width:8px;height:4px;border:solid var(--play-fg);border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+#app input[type=checkbox]:disabled {opacity:.45;cursor:default}
+#app select {font:600 13px var(--display-font);background:var(--surface-2);color:var(--text);padding:7px 12px;border:1px solid var(--line);border-radius:9px;cursor:pointer;min-width:0}
+#app select:hover {border-color:var(--accent)}
+#app select:disabled {opacity:.55}
+@supports (appearance:base-select) {
+  #app select,#app select::picker(select) {appearance:base-select}
+  #app select::picker(select) {padding:5px;border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);background:var(--surface-2);color:var(--text);margin-block:4px;max-height: min(48vh,360px)}
+  #app select {position:relative;align-items:center;padding-inline-end:32px}
+  #app select::picker-icon {
+    content:"";position:absolute;inset-inline-end:11px;top:50%;
+    width:11px;height:6px;transform:translateY(-50%);background:currentColor;
+    clip-path:polygon(0 18%,10% 0,50% 73%,90% 0,100% 18%,50% 100%);
+    pointer-events:none;
+  }
+  #app select:open::picker-icon {transform:translateY(-50%) rotate(180deg)}
+  #app option {border-radius:7px;padding:8px 12px;font-weight:500;cursor:pointer}
+  #app option:hover,#app option:focus {background:var(--hover)}
+  #app option:checked {background:var(--active);font-weight:700}
+  #app option::checkmark {order:1;margin-left:auto;color:var(--accent-strong)}
+}
+#app :is(.appearance,.lyrics,.lyric-controls) input[type=range] {appearance:none;height:5px;background:var(--active);border-radius:9px;cursor:pointer;accent-color:var(--accent-strong)}
+#app :is(.appearance,.lyrics,.lyric-controls) input[type=range]::-webkit-slider-thumb {appearance:none;width:15px;height:15px;border-radius:50%;background:var(--play-bg);border:2px solid var(--surface-2);box-shadow:0 1px 4px #0004}
+
+/* Keep the search icon and clear action inside a single focus ring. */
+#app :is(input:not([type]),input:is([type=text],[type=search],[type=password],[type=number],[type=email],[type=url],[type=tel],[type=time]),textarea):not(.search input),
+#app label.search:has(input) {
+  --field-fill:color-mix(in srgb,var(--surface-2) 86%,var(--bg));
+  min-width:0;
+  border:1px solid color-mix(in srgb,var(--line) 76%,var(--muted));
+  border-radius:10px;
+  color:var(--text);
+  background:var(--field-fill);
+  box-shadow:inset 0 1px 2px #00000008;
+  transition:border-color .16s,box-shadow .16s,background-color .16s;
+
+  &:not(label) {padding:8px 11px;caret-color:var(--accent-strong)}
+  &:is(textarea) {padding:13px 15px;line-height:1.55}
+  &:hover {border-color:var(--muted)}
+  &:focus-within {
+    outline:none;border-color:var(--accent-strong);
+    background:var(--surface-2);
+    box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 20%,transparent);
+  }
+  &:disabled {opacity:.55;cursor:default}
+  &:is(html.glass *) {--field-fill:color-mix(in srgb,var(--surface-2) 65%,transparent)}
+}
+#app label.search input {min-width:0;outline:none;caret-color:var(--accent-strong)}
+#app :is(input,textarea)::placeholder {color:var(--muted);opacity:1}
+#app :is(input,textarea)::selection {color:var(--play-fg);background:var(--play-bg)}

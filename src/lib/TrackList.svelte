@@ -91,11 +91,11 @@
     align-items: center;
     gap: 14px;
     padding: 0 14px;
-    height: 56px;
+    height: var(--row-height, 56px);
     border-radius: 6px;
     color: var(--text-2);
     content-visibility: auto;
-    contain-intrinsic-size: auto 56px;
+    contain-intrinsic-size: auto var(--row-height, 56px);
   }
   .row.head {
     height: 36px;

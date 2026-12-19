@@ -113,7 +113,7 @@
     cursor: text;
   }
   .name-input {
-    font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    font-family: var(--display-font);
     font-size: clamp(32px, 5vw, 64px);
     font-weight: 800;
     letter-spacing: -0.02em;

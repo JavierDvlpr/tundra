@@ -88,9 +88,18 @@ export const SMART: SmartList[] = [
 ];
 
 const HEART = `<path d="M150 232s-72-44-89-88c-12-31 6-64 40-64 20 0 34 11 49 28 15-17 29-28 49-28 34 0 52 33 40 64-17 44-89 88-89 88z" fill="#fff" opacity=".94"/>`;
-const SPARKS = `<path d="M150 70l16 43 43 16-43 16-16 43-16-43-43-16 43-16z" fill="#fff" opacity=".92"/><path d="M215 175l7 19 19 7-19 7-7 19-7-19-19-7 19-7z" fill="#fff" opacity=".8"/>`;
+const smartPaths: Record<string, string> = {
+  top: "M4 19V14M9 19V9M14 19V4M19 19V11",
+  recent: "M3 5V10H8M3 10A9 9 0 1 1 5 18M12 7V12L16 14",
+  added: "M4 4H13M4 9H10M4 14H8M16 10V21M10.5 15.5H21.5",
+  forgotten: "M5 3H19M5 21H19M7 3V7L17 17V21M17 3V7L7 17V21",
+  never: "M8 6L18 12L8 18ZM4 4V20",
+  energy: "M14 2L4 14H11L10 22L20 10H13Z",
+  chill: "M3 9Q7 5 12 9T21 9M3 16Q7 12 12 16T21 16",
+};
 
-export function smartCover(colors: [string, string], id = ""): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${colors[0]}"/><stop offset="1" stop-color="${colors[1]}"/></linearGradient></defs><rect width="300" height="300" fill="url(#g)"/>${id === "liked" ? HEART : SPARKS}</svg>`;
+export function smartCover(colors: [string, string], id: string): string {
+  const mark = id === "liked" ? HEART : `<path transform="translate(54 54) scale(8)" d="${smartPaths[id]}" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${colors[0]}"/><stop offset="1" stop-color="${colors[1]}"/></linearGradient></defs><rect width="300" height="300" fill="url(#g)"/><rect width="300" height="300" fill="#101525" opacity=".19"/>${mark}</svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }

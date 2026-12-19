@@ -3,43 +3,46 @@
 
   /** Un "módulo" de Ajustes: como una pieza de un equipo de audio, con su pantallita. */
   let {
-    span = 3,
     kicker,
     title,
     desc,
     screen,
     control,
-  }: { span?: number; kicker: string; title: string; desc?: string; screen?: Snippet; control?: Snippet } = $props();
+  }: { kicker?: string; title: string; desc?: string; screen?: Snippet; control?: Snippet } = $props();
 </script>
 
-<section class="module" style="grid-column: span {span}">
+<section class="module">
   <header>
     <div class="txt">
-      <span class="kicker">{kicker}</span>
+      {#if kicker}<span class="kicker">{kicker}</span>{/if}
       <h2>{title}</h2>
     </div>
     {#if control}<div class="ctl">{@render control()}</div>{/if}
   </header>
+  {#if desc}<p>{desc}</p>{/if}
   {#if screen}
     <div class="screen">{@render screen()}</div>
   {/if}
-  {#if desc}<p>{desc}</p>{/if}
 </section>
 
 <style>
   .module {
-    background: var(--surface-2);
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    padding: 14px 16px 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, .85fr);
+    grid-template-rows: auto auto;
+    gap: 5px 24px;
+    padding: 18px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  header { align-self: end; flex-wrap: wrap; }
+  .screen { grid-column: 2; grid-row: 1 / 3; }
+  @container (max-width: 630px) {
+    .module { display: flex; flex-direction: column; gap: 12px; }
+    header { align-self: stretch; }
   }
   header {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     gap: 12px;
   }
@@ -52,21 +55,21 @@
     font-weight: 700;
     letter-spacing: 0.1em;
     text-transform: uppercase;
-    color: var(--muted);
+    color: var(--accent-strong);
     margin-bottom: 3px;
   }
   h2 {
-    font-size: 15.5px;
+    font-size: 16px;
     margin: 0;
     line-height: 1.25;
   }
   .ctl {
-    flex: none;
+    max-width: 100%;
   }
   .screen {
     position: relative;
     background: var(--deck-screen, #16181d);
-    border-radius: 10px;
+    border-radius: 6px;
     padding: 10px 12px;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), inset 0 0 0 1px rgba(0, 0, 0, 0.25);
     min-width: 0;
@@ -77,7 +80,7 @@
   }
   p {
     margin: 0;
-    font-size: 12.5px;
+    font-size: 13px;
     line-height: 1.45;
     color: var(--text-2);
   }

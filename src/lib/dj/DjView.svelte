@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { local as l } from "../locale";
+  let shapeOpen=$state(false);
   import { t } from "../i18n.svelte";
   import { onMount } from "svelte";
   import Icon from "../Icon.svelte";
@@ -16,7 +18,7 @@
   import { library } from "../library.svelte";
   import { player } from "../player.svelte";
   import { DEMO } from "../demo";
-  import { autodj } from "./autodj.svelte";
+  import { autodj, styles } from "./autodj.svelte";
 
   let midiOpen = $state(false);
   let cueOpen = $state(false);
@@ -56,7 +58,7 @@
   onMount(() => mixer.attach());
 
   function onKey(e: KeyboardEvent) {
-    if (guide || (e.target as HTMLElement)?.tagName === "INPUT") return;
+    if (guide || (e.target as HTMLElement)?.matches("input,select,textarea")) return;
     const k = e.key.toLowerCase();
     const map: Record<string, () => void> = {
       z: () => mixer.a.toggle(),
@@ -79,15 +81,18 @@
     <button class="exit" onclick={() => nav.goBack()} title={t("dj.exitTitle")}>
       <Icon name="left" size={16} /> {t("dj.exit")}
     </button>
-    <h1><Icon name="dj" size={20} /> {t("dj.title")}</h1>
+    <h1>{t("dj.title")}</h1>
     <span class="keys">{t("dj.keys")}</span>
     <div class="tools">
-      {#if autodj.on}
-        <span class="adj-next">
-          {#if autodj.phase === "mix"}{t("autodj.mixing")}{:else if autodj.upcoming}{t("autodj.next")} <b>{autodj.upcoming.title}</b>{/if}
-        </span>
-        <button class="tool" onclick={() => autodj.mixNow()} disabled={autodj.phase === "mix"} title={t("autodj.nowTitle")}>{t("autodj.now")}</button>
-      {/if}
+      <button class="tool" class:on={shapeOpen} onclick={()=>shapeOpen=!shapeOpen}>{l("Curvas","Curves")}</button>
+      <select class="source" aria-label={t("autodj.source")} title={t("autodj.source")} disabled={autodj.on} bind:value={autodj.source}>
+        {#if autodj.selection.length}<option value="selection">{t("nav.genres")} · {autodj.selection.length}</option>{/if}
+        <option value="all">{t("settings.library")}</option>
+        <option value="liked">{t("nav.favorites")}</option>
+        {#each library.playlists as pl (pl.id)}
+          <option value={String(pl.id)}>{pl.name}</option>
+        {/each}
+      </select>
       <button class="tool" class:on={autodj.on} onclick={() => autodj.toggle()} title={t("autodj.title")}>
         <Icon name="sparkle" size={15} /> Auto-DJ
       </button>
@@ -128,7 +133,44 @@
     <button class="help" onclick={() => (guide = true)}>? {t("dj.help")}</button>
   </header>
 
+  {#if autodj.on}
+    <div class="automation">
+      <select aria-label={t("autodj.style")} value={autodj.style} onchange={e => autodj.configure(styles[e.currentTarget.selectedIndex], autodj.bars, autodj.cycle)}>
+        {#each styles as style}<option value={style}>{t(`autodj.${style}` as const)}</option>{/each}
+      </select>
+      <select aria-label={t("autodj.bars")} disabled={autodj.style === "quick"} value={autodj.bars} onchange={e => autodj.configure(autodj.style, Number(e.currentTarget.value), autodj.cycle)}>
+        {#each [2,4,8,16,32] as count}<option value={count}>{count} {t("autodj.bars")}</option>{/each}
+      </select>
+      <label><input type="checkbox" checked={autodj.cycle} onchange={e => autodj.configure(autodj.style, autodj.bars, e.currentTarget.checked)} /> {t("autodj.cycle")}</label>
+      <span class="adj-next">
+        {#if autodj.phase === "mix"}{t("autodj.mixing")} {Math.round(autodj.progress * 100)}%
+        {:else if autodj.upcoming}{t("autodj.next")} <b>{autodj.upcoming.title}</b> · {autodj.upcoming.artist}
+        {:else}{t("autodj.ready")}{/if}
+      </span>
+      <button class="tool" disabled={!autodj.upcoming || autodj.phase === "mix"} onclick={() => autodj.replaceNext()} title={t("autodj.skip")} aria-label={t("autodj.skip")}><Icon name="refresh" size={15}/></button>
+      <button class="tool" disabled={!autodj.upcoming || autodj.phase === "mix"} onclick={() => autodj.mixNow()}>{t("autodj.now")}</button>
+      <i style:width={autodj.progress * 100 + "%"}></i>
+    </div>
+  {/if}
   <div class="waves">
+    {#if shapeOpen}
+      <div class="curves">
+        <svg viewBox="0 0 400 68" preserveAspectRatio="none" aria-label={l("Curvas de volumen","Volume curves")}>
+          {#each [false,true] as incoming}
+            <polyline fill="none" stroke={incoming?"var(--channel-b)":"var(--channel-a)"} stroke-width="2" points={Array.from({length:101},(_,i)=>{
+              const value=autodj.curve(i/100);
+              return [i*4,64-60*Math.sin((incoming?value:1-value)*Math.PI/2)].join(",");
+            }).join(" ")}/>
+          {/each}
+          <path stroke="var(--text)" stroke-dasharray="3 4" d={"M"+autodj.bassAt*400+" 0v68"}/>
+        </svg>
+        <label>{l("Cruce","Crossing")} {Math.round(autodj.midpoint*100)}%
+          <input type="range" min=".2" max=".8" step=".01" disabled={autodj.phase==="mix"} value={autodj.midpoint} oninput={e=>autodj.shape(e.currentTarget.valueAsNumber,autodj.bassAt)}/></label>
+        <label>{l("Intercambio de graves","Bass swap")} {Math.round(autodj.bassAt*100)}%
+          <input type="range" min=".2" max=".8" step=".01" disabled={autodj.phase==="mix"} value={autodj.bassAt} oninput={e=>autodj.shape(autodj.midpoint,e.currentTarget.valueAsNumber)}/></label>
+        <button class="tool" disabled={autodj.phase==="mix"} onclick={()=>autodj.shape(.5,.5)}>Reset</button>
+      </div>
+    {/if}
     <div class="wv"><span class="tag">A</span><Waveform deck={mixer.a} height={70} /></div>
     <div class="wv"><span class="tag">B</span><Waveform deck={mixer.b} height={70} /></div>
   </div>
@@ -146,10 +188,33 @@
 {#if midiOpen}<MidiPanel onclose={() => (midiOpen = false)} />{/if}
 
 <style>
+  .curves {display:flex;align-items:center;gap:20px;padding:6px 14px;font-size:12px}
+  .curves svg {flex:1;min-width:100px;height:68px;background:repeating-linear-gradient(90deg,var(--active) 0 1px,transparent 1px 10%)}
+  .curves input {display:block;accent-color:var(--accent)}
+  .tools {flex-wrap:wrap}
+
+  .dj:has(.automation) { grid-template-rows: auto auto auto auto minmax(140px, 1fr); }
+  .automation {
+    position: relative;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 6px 10px;
+    font-size: 12px;
+    background: var(--surface);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .source { max-width: 140px; }
+  .source, .automation select { font: inherit; color: inherit; background: var(--surface-2); border: 1px solid var(--line); padding: 5px; border-radius: 5px; }
+  .automation i { position:absolute; left:0; bottom:0; height:3px; background:var(--accent-strong); }
+  .automation button:disabled { opacity:.45; }
+  .automation label { display:flex; align-items:center; }
   .adj-next {
+    flex: 1;
+    min-width: 0;
     font-size: 12px;
     color: var(--text-2);
-    max-width: 240px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -159,6 +224,11 @@
     font-weight: 600;
   }
   .dj {
+    color:var(--text);
+    font-variant-numeric:tabular-nums;
+    --channel-a:var(--accent-strong);
+    --channel-b:color-mix(in srgb,var(--wave-high) 65%,var(--text));
+    --deck-cue:var(--channel-b);
     height: 100%;
     display: grid;
     grid-template-rows: auto auto auto minmax(140px, 1fr);
@@ -197,9 +267,7 @@
     font-size: 12px;
     color: var(--muted);
   }
-  .keys b {
-    color: var(--text-2);
-  }
+  @media (max-width: 1380px) { .keys { display:none; } .tools { margin-left:auto; } .top { gap:6px; flex-wrap:wrap; } }
   .tools {
     display: flex;
     gap: 6px;

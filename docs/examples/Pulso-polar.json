@@ -1,0 +1,7 @@
+{
+  "format": "tundra-list-1",
+  "title": "Pulso polar",
+  "minBpm": 115,
+  "maxBpm": 135,
+  "sort": "energy"
+}

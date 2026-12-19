@@ -5,7 +5,7 @@
 <h1 align="center">Tundra</h1>
 
 <p align="center">
-  A clean, local music player for your own files, with an equalizer, 11 themes and a two-deck DJ mode.<br/>
+  A clean, local music player for your own files, with an equalizer, 19 themes and a two-deck DJ mode.<br/>
   No accounts, no streaming, no tracking. Your music stays on your computer.
 </p>
 
@@ -16,6 +16,15 @@
 <p align="center">
   <img src="docs/screenshots/home.png" alt="Tundra home screen" />
 </p>
+
+## Customize Tundra
+
+Try [Noche polar](docs/examples/Noche-polar.json) in Appearance or install [Pulso polar](docs/examples/Pulso-polar.json) in Settings → Library. See [community files and karaoke](docs/COMMUNITY.md) to write your own playlist rules.
+
+- Home recommends local tracks based on history, favorites and audio data.
+- Optional library analysis estimates tempo, musical key and energy. Tracks longer than 20 minutes are skipped.
+- Choose Aurora, Spectrum or Orbit in Now Playing. Open Curves in DJ mode to adjust the crossover and bass swap.
+- In Party mode guests can vote on the next 30 queue entries, once per entry and IP address. Karaoke highlights timed LRC words or estimates timing from lines.
 
 ## Features
 
@@ -56,7 +65,8 @@
 - Key detection in Camelot notation, with matching keys highlighted in the track list
 - Keylock: change tempo without changing pitch
 - Headphone cue (PFL) on a second audio output, with a cue/mix blend
-- **Auto-DJ**: mixes on its own, picking the next song by BPM and key, on the beat with a bass swap
+- **Auto-DJ** selects tracks by tempo and key from your library, favorites or a playlist. Choose Adaptive, Beat mix, Smooth fade or Quick cut.
+- Beat matching limits speed changes to ±4%, enables pitch correction and gradually returns to the original tempo after the mix. Larger differences or unavailable pitch correction trigger a fade at native speed.
 - Record your mix to a WAV file
 - MIDI controllers with *MIDI learn*: press "Assign" and move a knob
 - A built-in step-by-step guide for first-time DJs
@@ -70,7 +80,7 @@
 - Discord Rich Presence: show what you're listening to (bring your own Discord application ID)
 
 **Look and feel**
-- 11 themes plus *Automatic*: Ice, Ice Night, Black, White, Purple, Lavender, Blue, Green, Sunset, Neon and Pink
+- Appearance offers 19 themes, light and dark filters, automatic mode, compact rows and adjustable corner rounding
 - Optional accent color taken from the cover that's playing
 - English and Spanish interface
 

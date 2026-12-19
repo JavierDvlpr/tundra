@@ -2,6 +2,9 @@
   import { t, type Key } from "./i18n.svelte";
   import { EQ_PRESETS, PRESET_LABELS, player, type EqBand } from "./player.svelte";
   import VSlider from "./controls/VSlider.svelte";
+  import Toggle from "./controls/Toggle.svelte";
+  import { outputEq } from "./audio/outputs.svelte";
+  import { local as l } from "./locale";
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
   let el = $state<HTMLDivElement>();
@@ -41,10 +44,81 @@
         <button class="chip" class:on={activePreset === name} onclick={() => player.usePreset(name)}>{t(PRESET_LABELS[name])}</button>
       {/each}
     </div>
+    <div class="per-output">
+      <div class="po-row">
+        <div class="po-txt">
+          <b>{l("Un ajuste por salida", "One setting per output")}</b>
+          <small>{l("Recuerda un ecualizador para los audífonos y otro para los parlantes, y cambia solo.", "Remembers one EQ for headphones and another for speakers, and switches on its own.")}</small>
+        </div>
+        <Toggle checked={outputEq.on} label={l("Ecualizador por salida", "EQ per output")} onchange={(v) => outputEq.setOn(v)} />
+      </div>
+      {#if outputEq.on}
+        {#if outputEq.current}
+          <p class="po-now">
+            <span class="dot"></span>{l("Ahora:", "Now:")} <b>{outputEq.current}</b>
+            <small>· {Object.keys(outputEq.saved).length} {l("salidas guardadas", "outputs saved")}</small>
+          </p>
+        {:else if outputEq.hidden}
+          <p class="po-now">
+            {l("Windows oculta el nombre de la salida.", "Windows hides the output name.")}
+            <button class="link" onclick={() => outputEq.revealNames()}>{l("Mostrar nombres", "Show names")}</button>
+          </p>
+        {:else}
+          <p class="po-now">{l("No se detecta la salida de audio.", "Can't detect the audio output.")}</p>
+        {/if}
+      {/if}
+    </div>
   </div>
 {/if}
 
 <style>
+  .per-output {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  .po-row {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  .po-txt {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .po-txt b {
+    font-size: 13px;
+  }
+  .po-txt small {
+    font-size: 11.5px;
+    color: var(--text-2);
+    line-height: 1.4;
+  }
+  .po-now {
+    margin: 10px 0 0;
+    font-size: 12px;
+    color: var(--text-2);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .po-now b {
+    color: var(--text);
+  }
+  .po-now .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .po-now .link {
+    color: var(--accent);
+    text-decoration: underline;
+    font-size: 12px;
+  }
   .eq {
     position: fixed;
     right: 16px;
