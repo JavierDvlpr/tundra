@@ -99,6 +99,18 @@
       };
       if (deck.track) marker(deck.cue, colors.cue);
       deck.hot.forEach((h, i) => h != null && marker(h, colors.hot[i]));
+      if (deck.struct) {
+        g.font = `700 ${9 * dpr}px Segoe UI`;
+        for (const [t, label] of [[deck.mixIn, "IN"], [deck.mixOut, "OUT"]] as [number, string][]) {
+          const x = xAt(t);
+          if (x < -30 || x > w + 10) continue;
+          g.fillStyle = colors.cue;
+          g.globalAlpha = 0.85;
+          g.fillRect(x - dpr / 2, 0, dpr, h);
+          g.fillText(label, x + 3 * dpr, h - 4 * dpr);
+          g.globalAlpha = 1;
+        }
+      }
 
       // Cabezal
       g.fillStyle = colors.head;

@@ -75,6 +75,22 @@
         g.fillStyle = colors.hot[i];
         g.fillRect((t / dur) * w - dpr, 0, 2 * dpr, h);
       });
+      // Zonas para el Auto-DJ: intro y final (sombreado) y tus marcas IN / OUT.
+      const st = deck.struct;
+      if (st) {
+        g.fillStyle = colors.loop;
+        g.globalAlpha = 0.5;
+        g.fillRect(0, h - 4 * dpr, (deck.mixIn / dur) * w, 4 * dpr);
+        g.fillRect((deck.mixOut / dur) * w, h - 4 * dpr, w, 4 * dpr);
+        g.globalAlpha = 1;
+        g.font = `700 ${8.5 * dpr}px Segoe UI`;
+        for (const [t, label] of [[deck.mixIn, "IN"], [deck.mixOut, "OUT"]] as [number, string][]) {
+          const x = (t / dur) * w;
+          g.fillStyle = colors.cue;
+          g.fillRect(x - dpr / 2, 0, dpr, h);
+          g.fillText(label, Math.min(w - 18 * dpr, x + 3 * dpr), 9 * dpr);
+        }
+      }
       g.fillStyle = colors.head;
       g.fillRect((deck.position / dur) * w - dpr, 0, 2 * dpr, h);
     };

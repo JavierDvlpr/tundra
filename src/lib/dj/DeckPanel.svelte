@@ -8,12 +8,35 @@
   import { HOT_COLORS } from "./colors";
   import Overview from "./Overview.svelte";
   import { compatible, keyName } from "./keys";
+  import { local as l } from "../locale";
+  import { sampler } from "./sampler.svelte";
+  import Slider from "../Slider.svelte";
+
 
   let { deck }: { deck: Deck } = $props();
+  const MODES = ["cues", "loop", "roll", "jump", "fx", "sampler"] as const;
+  type PadMode = (typeof MODES)[number];
+  const MODE_NAME: Record<PadMode, () => string> = {
+    cues: () => "Hot cues",
+    loop: () => "Loop",
+    roll: () => "Roll",
+    jump: () => l("Salto", "Jump"),
+    fx: () => "FX",
+    sampler: () => "Sampler",
+  };
+  // svelte-ignore state_referenced_locally
+  let mode = $state<PadMode>((localStorage.getItem("dj.pads." + deck.id) as PadMode) ?? "cues");
+  const setMode = (m: PadMode) => {
+    mode = m;
+    localStorage.setItem("dj.pads." + deck.id, m);
+  };
+  const LOOP8 = [0.5, 1, 2, 4, 8, 16, 32, 64];
+  const ROLL8 = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8];
+  const JUMP8 = [-16, -8, -4, -1, 1, 4, 8, 16];
+  const frac = (n: number) => (n >= 1 ? String(n) : `1/${Math.round(1 / n)}`);
   const other = $derived(mixer.other(deck));
   const t = $derived(deck.track);
   const live = $derived(deck.liveBpm);
-  const LOOPS = [1, 2, 4, 8, 16];
   const RANGES = [8, 16, 50];
 
   // Barra de beats (1-2-3-4) del compás actual
@@ -61,32 +84,83 @@
   <div class="body">
     <div class="main">
       <div class="row">
-        <span class="lbl">{tr("dj.hotcues")}</span>
-        <div class="hot">
-          {#each deck.hot as h, i}
-            <button
-              class:set={h != null}
-              style:--c={HOT_COLORS[i]}
-              disabled={!deck.waves}
-              onclick={() => deck.hotCue(i)}
-              oncontextmenu={(e) => {
-                e.preventDefault();
-                deck.clearHotCue(i);
-              }}
-              title={h == null ? tr("dj.hotSet") : tr("dj.hotJump", { time: fmtTime(h) })}>{i + 1}</button>
-          {/each}
+        <div class="modes" role="tablist">
+          {#each MODES as m}<button role="tab" aria-selected={mode === m} class:on={mode === m} onclick={() => setMode(m)}>{MODE_NAME[m]()}</button>{/each}
         </div>
-      </div>
-      <div class="row">
-        <span class="lbl">{tr("dj.loop")}</span>
-        <div class="loops">
-          {#each LOOPS as n}
-            <button class:on={deck.loop?.beats === n} disabled={!deck.waves} onclick={() => deck.autoLoop(n)}>{n}</button>
-          {/each}
+        <div class="pads">
+          {#if mode === "cues"}
+            {#each deck.hot as h, i}
+              <button
+                class:set={h != null}
+                style:--c={HOT_COLORS[i % HOT_COLORS.length]}
+                disabled={!deck.waves}
+                onpointerdown={() => deck.hotCue(i)}
+                onpointerup={() => deck.hotCueRelease()}
+                oncontextmenu={(e) => {
+                  e.preventDefault();
+                  deck.clearHotCue(i);
+                }}
+                title={h == null ? tr("dj.hotSet") : tr("dj.hotJump", { time: fmtTime(h) })}>{i + 1}</button>
+            {/each}
+          {:else if mode === "loop"}
+            {#each LOOP8 as n}
+              <button class:on={deck.loop?.beats === n && deck.rolling == null} disabled={!deck.waves} onclick={() => deck.autoLoop(n)}>{frac(n)}</button>
+            {/each}
+          {:else if mode === "roll"}
+            {#each ROLL8 as n}
+              <button
+                class:on={deck.rolling === n}
+                disabled={!deck.waves || !deck.playing}
+                onpointerdown={() => deck.rollStart(n)}
+                onpointerup={() => deck.rollEnd()}
+                onpointerleave={() => deck.rollEnd()}>{frac(n)}</button>
+            {/each}
+          {:else if mode === "jump"}
+            {#each JUMP8 as n}
+              <button disabled={!deck.waves} onclick={() => deck.beatJump(n)}>{n > 0 ? "+" : "−"}{Math.abs(n)}</button>
+            {/each}
+          {:else if mode === "fx"}
+            <button class:on={deck.fx.flanger} disabled={!deck.waves} onclick={() => deck.toggleFx("flanger")}>Flanger</button>
+            <button class:on={deck.fx.reverb} disabled={!deck.waves} onclick={() => deck.toggleFx("reverb")}>Reverb</button>
+            <button class:on={deck.filter > 0.03} disabled={!deck.waves} onclick={() => deck.setFilter(deck.filter > 0.03 ? 0 : 0.6)} title={l("Quita los graves (filtro pasa altos)", "High-pass filter")}>HPF</button>
+            <button class:on={deck.filter < -0.03} disabled={!deck.waves} onclick={() => deck.setFilter(deck.filter < -0.03 ? 0 : -0.6)} title={l("Quita los agudos (filtro pasa bajos)", "Low-pass filter")}>LPF</button>
+            <button class:on={deck.braking} disabled={!deck.playing} onclick={() => deck.brake()}>{l("Freno", "Brake")}</button>
+            <button disabled={!deck.playing} onclick={() => deck.spinback()} title="Spinback">Spin</button>
+            <button disabled={!deck.playing} onclick={() => deck.echoOut()} title={l("Eco de salida: rebota y se calla", "Echo out: echoes then stops")}>{l("Eco out", "Echo out")}</button>
+            <button class:on={deck.echo > 0} disabled={!deck.waves} onclick={() => deck.setEcho(deck.echo > 0 ? 0 : 0.5)}>{l("Eco", "Echo")}</button>
+          {:else}
+            {#each sampler.pads as p, i}
+              <button
+                class="sample"
+                class:on={sampler.playing[i]}
+                onclick={() => sampler.trigger(i)}
+                oncontextmenu={(e) => {
+                  e.preventDefault();
+                  if (e.shiftKey) sampler.reset(i);
+                  else sampler.choose(i);
+                }}
+                title={l("Clic derecho: tu propio sonido · Shift+clic derecho: original", "Right-click: your own sound · Shift+right-click: default")}>{p.name}</button>
+            {/each}
+          {/if}
         </div>
+        {#if mode === "sampler"}
+          <label class="svol">{l("Volumen", "Volume")} <Slider value={sampler.volume} max={1} onchange={(v: number) => sampler.setVolume(v)} /></label>
+        {/if}
       </div>
 
       <div class="extras">
+        <button class:on={deck.slip} onclick={() => deck.setSlip(!deck.slip)} title={l("Slip: al soltar un loop o hot cue, la canción sigue donde iría", "Slip: after a loop or hot cue, the track resumes where it would have been")}>Slip</button>
+        <button class:on={deck.quantize} onclick={() => deck.setQuantize(!deck.quantize)} title={l("Quantize: los saltos caen en el golpe", "Quantize: jumps land on the beat")}>Q</button>
+        <button
+          class:on={deck.marks.mixIn != null}
+          disabled={!deck.waves}
+          onclick={(e) => deck.setMark("mixIn", e.shiftKey ? null : undefined)}
+          title={l("Entrada del Auto-DJ aquí (Shift+clic: automática)", "Auto-DJ mix-in here (Shift+click: automatic)")}>IN</button>
+        <button
+          class:on={deck.marks.mixOut != null}
+          disabled={!deck.waves}
+          onclick={(e) => deck.setMark("mixOut", e.shiftKey ? null : undefined)}
+          title={l("Salida del Auto-DJ aquí (Shift+clic: automática)", "Auto-DJ mix-out here (Shift+click: automatic)")}>OUT</button>
         <button class:on={deck.keylock} onclick={() => deck.setKeylock(!deck.keylock)} title={tr("dj.keylockTitle")}>
           <Icon name="key" size={13} /> {tr("dj.keylock")}
         </button>
@@ -189,8 +263,67 @@
   }
   .extras {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 0.8fr 0.5fr 0.6fr 0.7fr 1.3fr 1.3fr;
+    gap: 5px;
+  }
+  .modes {
+    display: flex;
+    gap: 2px;
+    overflow-x: auto;
+  }
+  .modes button {
+    flex: 1;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    padding: 3px 4px;
+    border-radius: 5px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .modes button.on {
+    color: var(--text);
+    background: var(--hover);
+  }
+  .pads {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
     gap: 6px;
+  }
+  .pads button {
+    height: 30px;
+    border-radius: 6px;
+    background: var(--hover);
+    font-weight: 700;
+    font-size: 11.5px;
+    color: var(--text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0 4px;
+    touch-action: none;
+  }
+  .pads button:hover {
+    background: var(--active);
+    color: var(--text);
+  }
+  .pads button.set {
+    background: var(--c);
+    color: #fff;
+  }
+  .pads button.on {
+    background: var(--accent);
+    color: var(--surface);
+  }
+  .pads button.sample {
+    font-size: 10.5px;
+  }
+  .svol {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--muted);
   }
   .extras button {
     height: 28px;
@@ -266,46 +399,6 @@
     display: flex;
     flex-direction: column;
     gap: 5px;
-  }
-  .lbl {
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--muted);
-  }
-  .hot,
-  .loops {
-    display: grid;
-    gap: 6px;
-  }
-  .hot {
-    grid-template-columns: repeat(4, 1fr);
-  }
-  .loops {
-    grid-template-columns: repeat(5, 1fr);
-  }
-  .hot button,
-  .loops button {
-    height: 30px;
-    border-radius: 6px;
-    background: var(--hover);
-    font-weight: 700;
-    font-size: 12.5px;
-    color: var(--text-2);
-  }
-  .hot button:hover,
-  .loops button:hover {
-    background: var(--active);
-    color: var(--text);
-  }
-  .hot button.set {
-    background: var(--c);
-    color: #fff;
-  }
-  .loops button.on {
-    background: var(--accent);
-    color: var(--surface);
   }
   button:disabled {
     opacity: 0.4;

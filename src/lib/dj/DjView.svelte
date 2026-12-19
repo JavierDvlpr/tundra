@@ -18,7 +18,19 @@
   import { library } from "../library.svelte";
   import { player } from "../player.svelte";
   import { DEMO } from "../demo";
-  import { autodj, styles } from "./autodj.svelte";
+  import { autodj } from "./autodj.svelte";
+  import AutoDjPanel from "./AutoDjPanel.svelte";
+
+  // Desfase entre los golpes de A y B (−0.5…0.5 de golpe), como el medidor de fase de VirtualDJ.
+  const phaseOf = (d: typeof mixer.a) => ((((d.position - d.grid) / (60 / (d.bpm || 120))) % 1) + 1) % 1;
+  const phase = $derived.by(() => {
+    const { a, b } = mixer;
+    if (!a.bpm || !b.bpm || !a.playing || !b.playing) return null;
+    let d = phaseOf(b) - phaseOf(a);
+    if (d > 0.5) d -= 1;
+    if (d < -0.5) d += 1;
+    return d;
+  });
 
   let midiOpen = $state(false);
   let cueOpen = $state(false);
@@ -133,25 +145,7 @@
     <button class="help" onclick={() => (guide = true)}>? {t("dj.help")}</button>
   </header>
 
-  {#if autodj.on}
-    <div class="automation">
-      <select aria-label={t("autodj.style")} value={autodj.style} onchange={e => autodj.configure(styles[e.currentTarget.selectedIndex], autodj.bars, autodj.cycle)}>
-        {#each styles as style}<option value={style}>{t(`autodj.${style}` as const)}</option>{/each}
-      </select>
-      <select aria-label={t("autodj.bars")} disabled={autodj.style === "quick"} value={autodj.bars} onchange={e => autodj.configure(autodj.style, Number(e.currentTarget.value), autodj.cycle)}>
-        {#each [2,4,8,16,32] as count}<option value={count}>{count} {t("autodj.bars")}</option>{/each}
-      </select>
-      <label><input type="checkbox" checked={autodj.cycle} onchange={e => autodj.configure(autodj.style, autodj.bars, e.currentTarget.checked)} /> {t("autodj.cycle")}</label>
-      <span class="adj-next">
-        {#if autodj.phase === "mix"}{t("autodj.mixing")} {Math.round(autodj.progress * 100)}%
-        {:else if autodj.upcoming}{t("autodj.next")} <b>{autodj.upcoming.title}</b> · {autodj.upcoming.artist}
-        {:else}{t("autodj.ready")}{/if}
-      </span>
-      <button class="tool" disabled={!autodj.upcoming || autodj.phase === "mix"} onclick={() => autodj.replaceNext()} title={t("autodj.skip")} aria-label={t("autodj.skip")}><Icon name="refresh" size={15}/></button>
-      <button class="tool" disabled={!autodj.upcoming || autodj.phase === "mix"} onclick={() => autodj.mixNow()}>{t("autodj.now")}</button>
-      <i style:width={autodj.progress * 100 + "%"}></i>
-    </div>
-  {/if}
+  {#if autodj.on}<div class="adj"><AutoDjPanel /></div>{/if}
   <div class="waves">
     {#if shapeOpen}
       <div class="curves">
@@ -172,6 +166,10 @@
       </div>
     {/if}
     <div class="wv"><span class="tag">A</span><Waveform deck={mixer.a} height={70} /></div>
+    <div class="phase" class:ok={phase != null && Math.abs(phase) < 0.04} title={l("Fase: qué tan juntos caen los golpes de A y B", "Phase: how closely A and B beats line up")}>
+      <span class="mid"></span>
+      {#if phase != null}<span class="dot" style:left={50 + phase * 100 + "%"}></span>{/if}
+    </div>
     <div class="wv"><span class="tag">B</span><Waveform deck={mixer.b} height={70} /></div>
   </div>
 
@@ -193,36 +191,12 @@
   .curves input {display:block;accent-color:var(--accent)}
   .tools {flex-wrap:wrap}
 
-  .dj:has(.automation) { grid-template-rows: auto auto auto auto minmax(140px, 1fr); }
-  .automation {
-    position: relative;
-    display: flex;
-    gap: 10px;
-    align-items: center;
-    padding: 6px 10px;
-    font-size: 12px;
-    background: var(--surface);
-    border-radius: var(--radius);
-    overflow: hidden;
-  }
-  .source { max-width: 140px; }
-  .source, .automation select { font: inherit; color: inherit; background: var(--surface-2); border: 1px solid var(--line); padding: 5px; border-radius: 5px; }
-  .automation i { position:absolute; left:0; bottom:0; height:3px; background:var(--accent-strong); }
-  .automation button:disabled { opacity:.45; }
-  .automation label { display:flex; align-items:center; }
-  .adj-next {
-    flex: 1;
-    min-width: 0;
-    font-size: 12px;
-    color: var(--text-2);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .adj-next b {
-    color: var(--text);
-    font-weight: 600;
-  }
+  .dj:has(.adj) { grid-template-rows: auto auto auto auto minmax(140px, 1fr); }
+  .adj { display: grid; gap: 4px; min-width: 0; }
+  .phase { position: relative; height: 6px; margin: 1px 0 1px 26px; border-radius: 3px; background: var(--hover); }
+  .phase .mid { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--line); }
+  .phase .dot { position: absolute; top: -1px; width: 22px; height: 8px; margin-left: -11px; border-radius: 4px; background: var(--channel-b); transition: left .08s linear; }
+  .phase.ok .dot { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
   .dj {
     color:var(--text);
     font-variant-numeric:tabular-nums;

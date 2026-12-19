@@ -19,6 +19,8 @@
     mute: '<path d="M3 9H7L12 5V19L7 15H3ZM16 10L21 15M21 10L16 15"/>',
     queue: '<path d="M3 5H21M3 11H11M3 17H9M15 11L21 15L15 19Z"/>',
     left: '<path d="M15 5L8 12L15 19"/>',
+    up: '<path d="M6 15l6-6 6 6"/>',
+    down: '<path d="M6 9l6 6 6-6"/>',
     right: '<path d="M9 5L16 12L9 19"/>',
     refresh: '<path d="M20 9A8.5 8.5 0 1 0 20 15M20 4V9H15"/>',
     folder: '<path d="M3 6Q3 4 5 4H9L12 7H19Q21 7 21 9V17L19 19H5Q3 19 3 17ZM3 11H15"/>',
