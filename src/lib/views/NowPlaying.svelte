@@ -16,6 +16,27 @@
   let hsl = $state<[number, number, number] | null>(null);
   import { local as l } from "../locale";
   let visual = $state(localStorage.getItem("tundra.visual") ?? "aurora");
+  const EFFECTS = [
+    { id: "aurora", es: "Aurora", en: "Aurora" },
+    { id: "wave", es: "Onda", en: "Waveform" },
+    { id: "ripples", es: "Pulsos", en: "Ripples" },
+    { id: "ridges", es: "Relieve", en: "Ridges" },
+    { id: "particles", es: "Partículas", en: "Particles" },
+    { id: "bars", es: "Espectro", en: "Spectrum" },
+    { id: "orbit", es: "Órbita", en: "Orbit" },
+    { id: "off", es: "Sin efectos", en: "Off" },
+  ];
+  let fxOpen = $state(false);
+  let fxEl: HTMLDivElement | undefined = $state();
+  const fxLabel = (id: string) => {
+    const fx = EFFECTS.find((x) => x.id === id) ?? EFFECTS[0];
+    return l(fx.es, fx.en);
+  };
+  function pickFx(id: string) {
+    visual = id;
+    localStorage.setItem("tundra.visual", id);
+    fxOpen = false;
+  }
   /** Carátula como un vinilo que gira mientras suena. */
   let vinyl = $state(localStorage.getItem("tundra.vinyl") === "1");
   function toggleVinyl() {
@@ -60,6 +81,20 @@
     const N = 72;
     const data = new Uint8Array(1024);
     const levels = new Float32Array(N);
+    const wave = new Uint8Array(2048);
+    // Estado de los efectos nuevos.
+    const ripples: { r: number; a: number; w: number }[] = [];
+    const ridges: Float32Array[] = [];
+    let lastRidge = 0;
+    let prevBass = 0;
+    let beatCool = 0;
+    const parts = Array.from({ length: 140 }, () => ({ x: Math.random(), y: Math.random(), z: 0.3 + Math.random() * 0.7, a: Math.random() * Math.PI * 2 }));
+    /** Forma de onda: la real si hay audio; en la demo, una sintética. */
+    const waveAt = (live: boolean, t: number, k: number, n: number) => {
+      if (live) return (wave[Math.floor((k / n) * 1024)] - 128) / 128;
+      const x = k / n;
+      return (Math.sin(x * 38 + t * 6) * 0.5 + Math.sin(x * 91 - t * 9) * 0.25 + Math.sin(x * 13 + t * 2) * 0.35) * (0.35 + bass * 0.6);
+    };
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
       const c = canvas;
@@ -76,7 +111,10 @@
       g.clearRect(0, 0, w, h);
       const an = player.analyser;
       const live = !!an && player.playing;
-      if (live) an!.getByteFrequencyData(data);
+      if (live) {
+        an!.getByteFrequencyData(data);
+        an!.getByteTimeDomainData(wave);
+      }
       // Bandas en escala logarítmica, de ~40 Hz a ~14 kHz.
       const sr = an?.context.sampleRate ?? 44100;
       const binHz = sr / 2048;
@@ -102,6 +140,150 @@
       }
       bass = low;
       if (visual==="off") {bass=0;return}
+      const t = now / 1000;
+      const live2 = live;
+      const hot = (a: number, l = 72) => `hsla(${hue}, ${Math.max(55, sat)}%, ${l}%, ${a})`;
+      // Golpe de bajo: subida rápida sobre el nivel anterior.
+      const beat = low - prevBass > 0.06 && low > 0.35 && now > beatCool;
+      prevBass = prevBass * 0.85 + low * 0.15;
+      if (beat) beatCool = now + 180;
+
+      if (visual === "wave") {
+        // Tres trazos de la forma de onda con brillo, como un osciloscopio.
+        const n = 260;
+        g.lineJoin = "round";
+        for (let layer = 2; layer >= 0; layer--) {
+          g.beginPath();
+          for (let k = 0; k <= n; k++) {
+            const x = (k / n) * w;
+            const env = Math.sin((k / n) * Math.PI);
+            const y = h * 0.62 + waveAt(live2, t - layer * 0.05, k, n) * h * 0.2 * env * (1 + layer * 0.25);
+            k ? g.lineTo(x, y) : g.moveTo(x, y);
+          }
+          g.strokeStyle = layer ? hot(0.18 / layer, 70 + layer * 5) : hot(0.85, 82);
+          g.lineWidth = layer ? 6 * layer : 2.2;
+          g.shadowColor = hot(0.9, 70);
+          g.shadowBlur = layer ? 0 : 18;
+          g.stroke();
+        }
+        g.shadowBlur = 0;
+        return;
+      }
+
+      if (visual === "ripples") {
+        // Anillos que nacen en cada golpe de bajo y se expanden por la pantalla.
+        if (beat || (!ripples.length && low > 0.2)) ripples.push({ r: 0, a: 0.75, w: 2 + low * 6 });
+        if (DEMO && player.playing && Math.random() < 0.012) ripples.push({ r: 0, a: 0.6, w: 3 });
+        // Los anillos salen de la carátula.
+        const art = document.querySelector(".np .art, .np .vinyl-wrap")?.getBoundingClientRect();
+        const box = c.getBoundingClientRect();
+        const cx = art ? art.left + art.width / 2 - box.left : w / 2;
+        const cy = art ? art.top + art.height / 2 - box.top : h / 2;
+        if (art && !ripples.length && player.playing) ripples.push({ r: art.width / 2, a: 0.5, w: 2 });
+        for (const rp of ripples) if (art && rp.r < art.width / 2) rp.r = art.width / 2;
+        for (let i = ripples.length - 1; i >= 0; i--) {
+          const rp = ripples[i];
+          rp.r += 2.2 + low * 6;
+          rp.a *= 0.985;
+          if (rp.a < 0.02 || rp.r > Math.hypot(w, h)) {
+            ripples.splice(i, 1);
+            continue;
+          }
+          g.beginPath();
+          // El borde del anillo tiembla con el espectro.
+          for (let k = 0; k <= 120; k++) {
+            const ang = (k / 120) * Math.PI * 2;
+            const wob = levels[k % N] * 14;
+            const rr = rp.r + wob;
+            const x = cx + Math.cos(ang) * rr;
+            const y = cy + Math.sin(ang) * rr;
+            k ? g.lineTo(x, y) : g.moveTo(x, y);
+          }
+          g.strokeStyle = hot(rp.a, 78);
+          g.lineWidth = rp.w;
+          g.stroke();
+        }
+        // Halo central que respira con el bajo.
+        const halo = g.createRadialGradient(cx, cy, 0, cx, cy, h * (0.25 + low * 0.25));
+        halo.addColorStop(0, hot(0.25 * low, 70));
+        halo.addColorStop(1, "transparent");
+        g.fillStyle = halo;
+        g.fillRect(0, 0, w, h);
+        return;
+      }
+
+      if (visual === "ridges") {
+        // Líneas apiladas que guardan el espectro de los últimos segundos y se alejan.
+        if (now - lastRidge > 70) {
+          lastRidge = now;
+          ridges.unshift(Float32Array.from(levels));
+          if (ridges.length > 34) ridges.pop();
+        }
+        const top = h * 0.5;
+        const P = 120;
+        for (let r = ridges.length - 1; r >= 0; r--) {
+          const row = ridges[r];
+          const depth = r / 34;
+          const scale = 1 - depth * 0.5;
+          const y0 = h * 1.02 - (h * 1.02 - top) * depth;
+          const x0 = (w - w * scale) / 2;
+          g.beginPath();
+          g.moveTo(x0, y0);
+          for (let k = 0; k <= P; k++) {
+            const u = k / P;
+            // Graves en el centro, agudos hacia los lados, con caída suave en los bordes.
+            const d = Math.abs(u - 0.5) * 2;
+            const f = Math.pow(d, 0.65) * (N - 1) * 0.85;
+            const i0 = Math.floor(f);
+            const v = row[i0] + (row[Math.min(N - 1, i0 + 1)] - row[i0]) * (f - i0);
+            const env = Math.pow(Math.sin(u * Math.PI), 1.5);
+            g.lineTo(x0 + u * w * scale, y0 - v * h * 0.2 * scale * env);
+          }
+          g.lineTo(x0 + w * scale, y0);
+          g.fillStyle = `hsla(${hue}, ${Math.round(sat * 0.8)}%, 8%, 0.92)`;
+          g.fill();
+          g.strokeStyle = hot((1 - depth) * 0.8 + 0.08, 76);
+          g.lineWidth = 1.6;
+          g.stroke();
+        }
+        return;
+      }
+
+      if (visual === "particles") {
+        // Polvo de estrellas que acelera hacia afuera con el bajo.
+        const cx = w / 2;
+        const cy = h / 2;
+        for (const p of parts) {
+          const speed = (0.0009 + low * 0.008 + (beat ? 0.01 : 0)) * p.z;
+          p.x += Math.cos(p.a) * speed;
+          p.y += Math.sin(p.a) * speed;
+          if (p.x < -0.05 || p.x > 1.05 || p.y < -0.05 || p.y > 1.05) {
+            p.x = 0.5 + (Math.random() - 0.5) * 0.1;
+            p.y = 0.5 + (Math.random() - 0.5) * 0.1;
+            p.a = Math.random() * Math.PI * 2;
+            p.z = 0.3 + Math.random() * 0.7;
+          }
+          const x = p.x * w;
+          const y = p.y * h;
+          const dist = Math.hypot(x - cx, y - cy) / Math.hypot(cx, cy);
+          const size = (0.8 + p.z * 2.6) * (0.6 + dist) * (1 + low * 0.8);
+          g.fillStyle = hot(Math.min(1, 0.15 + dist * 0.9) * p.z, 70 + p.z * 20);
+          g.beginPath();
+          g.arc(x, y, size, 0, Math.PI * 2);
+          g.fill();
+          // Estela corta en la dirección del movimiento.
+          if (low > 0.3) {
+            g.strokeStyle = hot(0.18 * p.z, 80);
+            g.lineWidth = size * 0.8;
+            g.beginPath();
+            g.moveTo(x, y);
+            g.lineTo(x - Math.cos(p.a) * speed * w * 6, y - Math.sin(p.a) * speed * h * 6);
+            g.stroke();
+          }
+        }
+        return;
+      }
+
       if (visual==="aurora") {
         for(let band=0;band<4;band++){
           const gradient=g.createLinearGradient(0,0,0,h);
@@ -170,7 +352,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKey} onmousemove={wake} />
+<svelte:window onkeydown={onKey} onmousemove={wake} onpointerdown={(e) => { if (fxOpen && fxEl && !fxEl.contains(e.target as Node)) fxOpen = false; }} />
 
 <div class="np" class:idle style="--h: {hue}; --s: {sat}%">
   <div class="bg">
@@ -179,15 +361,26 @@
     <span class="blob b2"></span>
     <span class="blob b3"></span>
   </div>
-  <canvas bind:this={canvas}></canvas>
+  <canvas bind:this={canvas} class:fullfx={visual === "ripples" || visual === "particles" || visual === "ridges"}></canvas>
 
   <div class="topbar">
     <span class="kicker">{t("np.title")}</span>
     <div class="tb-actions">
-      <select aria-label={l("Visualizador","Visualizer")} bind:value={visual} onchange={e=>localStorage.setItem("tundra.visual",e.currentTarget.value)}>
-        <option value="aurora">Aurora</option><option value="bars">{l("Espectro","Spectrum")}</option>
-        <option value="orbit">{l("Órbita","Orbit")}</option><option value="off">{l("Sin efectos","Off")}</option>
-      </select>
+      <div class="fx" bind:this={fxEl}>
+        <button class="fx-btn" onclick={() => (fxOpen = !fxOpen)} aria-haspopup="menu" aria-expanded={fxOpen}>
+          <Icon name="wave" size={16} />{fxLabel(visual)}<span class="caret">▾</span>
+        </button>
+        {#if fxOpen}
+          <div class="fx-menu" role="menu">
+            {#each EFFECTS as fx (fx.id)}
+              <button role="menuitemradio" aria-checked={visual === fx.id} class:on={visual === fx.id} onclick={() => pickFx(fx.id)}>
+                <span>{l(fx.es, fx.en)}</span>
+                {#if visual === fx.id}<Icon name="check" size={15} />{/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
       <button class="icon-btn" class:on={vinyl} onclick={toggleVinyl} title={l("Carátula de vinilo (V)","Vinyl cover (V)")} aria-pressed={vinyl}><Icon name="album" size={19} /></button>
       <button class="icon-btn" onclick={() => { ui.nowPlaying = false; ui.lyrics = true; }} title={t("player.lyrics")}><Icon name="lyrics" size={19} /></button>
       <button class="icon-btn" onclick={toggleFull} title={t("np.fullscreen")}><Icon name="expand" size={18} /></button>
@@ -245,7 +438,66 @@
 </div>
 
 <style>
-  select {border:1px solid #ffffff33;border-radius:18px;padding:6px 12px;color:white;background:#10131a9c;font:inherit}
+  .fx {
+    position: relative;
+  }
+  .fx-btn {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 34px;
+    padding: 0 12px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 18px;
+    color: #fff;
+    background: rgba(16, 19, 26, 0.55);
+    backdrop-filter: blur(12px);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .fx-btn:hover {
+    background: rgba(16, 19, 26, 0.75);
+  }
+  .fx-btn .caret {
+    font-size: 10px;
+    opacity: 0.7;
+  }
+  .fx-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    min-width: 190px;
+    padding: 6px;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(14, 16, 22, 0.92);
+    backdrop-filter: blur(20px);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+    display: flex;
+    flex-direction: column;
+    z-index: 5;
+  }
+  .fx-menu button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 9px;
+    color: rgba(255, 255, 255, 0.82);
+    font-size: 13.5px;
+    text-align: left;
+  }
+  .fx-menu button:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+  }
+  .fx-menu button.on {
+    color: #fff;
+    font-weight: 700;
+    background: hsla(var(--h), 70%, 60%, 0.22);
+  }
   .np {
     position: fixed;
     inset: 0;
@@ -320,6 +572,9 @@
     width: 100%;
     height: 42vh;
     pointer-events: none;
+  }
+  canvas.fullfx {
+    height: 100%;
   }
   .topbar {
     position: absolute;
