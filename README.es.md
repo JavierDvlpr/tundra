@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/home-es.png" alt="Pantalla de inicio de Tundra" />
+  <img src="docs/screenshots/home.png" alt="Pantalla de inicio de Tundra" />
 </p>
 
 ## Personaliza Tundra
@@ -85,13 +85,13 @@ Prueba [Noche polar](docs/examples/Noche-polar.json) en Apariencia o instala la 
 - Interfaz en español e inglés
 
 <p align="center">
-  <img src="docs/screenshots/dj-hielo.png" alt="Modo DJ con dos decks y el mezclador" />
+  <img src="docs/screenshots/dj-hielo.png" alt="Modo DJ con pads de efectos y sampler, tema Hielo" />
 </p>
 
 <table>
   <tr>
     <td><img src="docs/screenshots/stats.png" alt="Estadísticas de escucha, tema Verde" /></td>
-    <td><img src="docs/screenshots/lyrics.png" alt="Letras sincronizadas con los colores de la carátula, tema Rosa" /></td>
+    <td><img src="docs/screenshots/nowplaying.png" alt="Ahora suena con el vinilo y el brazo del tocadiscos" /></td>
   </tr>
 </table>
 

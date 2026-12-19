@@ -85,7 +85,7 @@ Try [Noche polar](docs/examples/Noche-polar.json) in Appearance or install [Puls
 - English and Spanish interface
 
 <p align="center">
-  <img src="docs/screenshots/dj.png" alt="DJ mode with two decks and the mixer" />
+  <img src="docs/screenshots/dj.png" alt="DJ mode: Auto-DJ mixing two decks, with the next songs and why they were picked" />
 </p>
 
 <table>
@@ -95,11 +95,11 @@ Try [Noche polar](docs/examples/Noche-polar.json) in Appearance or install [Puls
   </tr>
   <tr>
     <td><img src="docs/screenshots/stats.png" alt="Listening stats, Green theme" /></td>
-    <td><img src="docs/screenshots/lyrics.png" alt="Synced lyrics with cover colors, Pink theme" /></td>
+    <td><img src="docs/screenshots/nowplaying.png" alt="Now Playing with the vinyl cover and tonearm" /></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/themes-black.png" alt="Artist view, Black theme" /></td>
-    <td><img src="docs/screenshots/dj-hielo.png" alt="DJ mode, Ice theme, in Spanish" /></td>
+    <td><img src="docs/screenshots/dj-hielo.png" alt="DJ mode with FX and sampler pads, Ice theme" /></td>
   </tr>
 </table>
 
