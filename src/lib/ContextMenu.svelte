@@ -9,6 +9,27 @@
   import Icon from "./Icon.svelte";
 
   let sub = $state(false);
+  let subEl = $state<HTMLDivElement>();
+  let subPos = $state({ x: 0, y: 0 });
+  let subTimer = 0;
+  /** El submenú va fuera del menú principal (que tiene scroll) para que no quede recortado. */
+  function openSub(e: MouseEvent) {
+    clearTimeout(subTimer);
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const w = 230;
+    const right = r.right + w + 8 <= window.innerWidth;
+    subPos = { x: right ? r.right - 2 : r.left - w + 2, y: r.top - 5 };
+    sub = true;
+  }
+  function closeSubSoon() {
+    clearTimeout(subTimer);
+    subTimer = window.setTimeout(() => (sub = false), 180);
+  }
+  $effect(() => {
+    if (!sub || !subEl) return;
+    const r = subEl.getBoundingClientRect();
+    if (r.bottom > window.innerHeight - 8) subPos = { ...subPos, y: Math.max(8, window.innerHeight - r.height - 8) };
+  });
   let el = $state<HTMLDivElement>();
   let pos = $state({ x: 0, y: 0 });
 
@@ -53,24 +74,15 @@
   }
 </script>
 
-<svelte:window onpointerdown={(e) => { if (m && el && !el.contains(e.target as Node)) menu.close(); }} onkeydown={(e) => e.key === "Escape" && menu.close()} onblur={() => menu.close()} />
+<svelte:window onpointerdown={(e) => { if (m && el && !el.contains(e.target as Node) && !subEl?.contains(e.target as Node)) menu.close(); }} onkeydown={(e) => e.key === "Escape" && menu.close()} onblur={() => menu.close()} />
 
 {#if m}
   <div class="menu" bind:this={el} style:left="{pos.x}px" style:top="{pos.y}px">
     <button onclick={act(() => player.playNext(m.tracks))}>{t("menu.playNext")}</button>
     <button onclick={act(() => player.addToQueue(m.tracks))}>{t("menu.addQueue")}</button>
     <div class="sep"></div>
-    <div class="has-sub" role="menuitem" tabindex="-1" onmouseenter={() => (sub = true)} onmouseleave={() => (sub = false)}>
-      <button>{t("menu.addPlaylist")} <Icon name="right" size={14} /></button>
-      {#if sub}
-        <div class="menu sub">
-          <button onclick={act(addToNew)}><Icon name="plus" size={14} /> {t("menu.newPlaylist")}</button>
-          {#if library.playlists.length}<div class="sep"></div>{/if}
-          {#each library.playlists as p (p.id)}
-            <button onclick={act(() => addTo(p.id, p.name))}>{p.name}</button>
-          {/each}
-        </div>
-      {/if}
+    <div class="has-sub" class:open={sub} role="menuitem" tabindex="-1" onmouseenter={openSub} onmouseleave={closeSubSoon}>
+      <button onclick={openSub}>{t("menu.addPlaylist")} <Icon name="right" size={14} /></button>
     </div>
     {#if m.playlist}
       <button onclick={act(removeFromPlaylist)}>{t("menu.removePlaylist")}</button>
@@ -87,6 +99,15 @@
     <button onclick={act(() => { ui.editing = m.tracks; })}>{m.tracks.length === 1 ? t("menu.editInfo") : t("menu.editInfoN", { n: m.tracks.length })}</button>
     <button onclick={act(() => { ui.coverFor = m.tracks; })}>{t("menu.changeCover")}</button>
   </div>
+  {#if sub}
+    <div class="menu sub" bind:this={subEl} role="menu" tabindex="-1" style:left="{subPos.x}px" style:top="{subPos.y}px" onmouseenter={() => clearTimeout(subTimer)} onmouseleave={closeSubSoon}>
+      <button onclick={act(addToNew)}><Icon name="plus" size={14} /> {t("menu.newPlaylist")}</button>
+      {#if library.playlists.length}<div class="sep"></div>{/if}
+      {#each library.playlists as p (p.id)}
+        <button onclick={act(() => addTo(p.id, p.name))}>{p.name}</button>
+      {/each}
+    </div>
+  {/if}
 {/if}
 
 <style>
@@ -125,12 +146,12 @@
     background: var(--line);
     margin: 4px 0;
   }
-  .has-sub {
-    position: relative;
+  .has-sub.open > button {
+    background: var(--hover);
   }
   .sub {
-    position: absolute;
-    left: calc(100% - 4px);
-    top: -5px;
+    z-index: 101;
+    width: 230px;
+    min-width: 0;
   }
 </style>
