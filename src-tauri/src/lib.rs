@@ -199,12 +199,20 @@ async fn get_lyrics(app: AppHandle, id: i64, online: bool, refresh: bool) -> Res
         let db = app.state::<Db>();
         let track = {
             let conn = db.0.lock().map_err(err)?;
+            let track = db::track(&conn, id).map_err(err)?;
             if !refresh {
                 if let Some(l) = db::get_lyrics(&conn, id).map_err(err)? {
-                    return Ok(Some(l));
+                    // Una letra guardada sin tiempos no tapa un .lrc que se agregó después.
+                    let upgradable = l.synced.is_none()
+                        && l.source != "manual"
+                        && l.source != "instrumental"
+                        && lyrics::has_synced_sidecar(&track);
+                    if !upgradable {
+                        return Ok(Some(l));
+                    }
                 }
             }
-            db::track(&conn, id).map_err(err)?
+            track
         };
         let found = lyrics::find(&track, online);
         if let Some(l) = &found {

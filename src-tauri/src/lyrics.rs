@@ -8,6 +8,14 @@ use serde::Deserialize;
 use crate::db::{Lyrics, Track};
 use crate::net::agent;
 
+/// ¿Hay un .lrc o .ttml con texto al lado de la canción?
+pub fn has_synced_sidecar(t: &Track) -> bool {
+    let path = Path::new(&t.path);
+    ["lrc", "ttml"].iter().any(|ext| {
+        std::fs::metadata(path.with_extension(ext)).map(|m| m.len() > 8).unwrap_or(false)
+    })
+}
+
 /// Busca letras en este orden: archivo .lrc al lado de la canción, letra dentro del
 /// archivo, y (si `online`) LRCLIB, una base de datos gratuita y abierta.
 pub fn find(t: &Track, online: bool) -> Option<Lyrics> {
