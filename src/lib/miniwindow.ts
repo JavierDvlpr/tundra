@@ -28,7 +28,6 @@ export async function exitMini() {
   const w = getCurrentWindow();
   await w.setAlwaysOnTop(false);
   await w.setResizable(true);
-  await w.setDecorations(true);
   await w.setMinSize(new LogicalSize(960, 600));
   await w.setSize(new LogicalSize(Math.max(960, saved?.w ?? 1280), Math.max(600, saved?.h ?? 800)));
   if (saved?.maximized) await w.maximize();

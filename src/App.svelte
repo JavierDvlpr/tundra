@@ -34,6 +34,7 @@
   import { integrations } from "./lib/integrations.svelte";
   import { enterMini, exitMini } from "./lib/miniwindow";
   import MiniPlayer from "./lib/MiniPlayer.svelte";
+  import WindowBar from "./lib/WindowBar.svelte";
   import { session } from "./lib/lyrics/session.svelte";
   import { onDestroy } from "svelte";
   onDestroy(session.connect());
@@ -172,6 +173,7 @@
 <svelte:window onkeydown={onKey} onmouseup={(e) => { if (e.button === 3) nav.goBack(); if (e.button === 4) nav.goForward(); }} />
 <svelte:document oncontextmenu={(e) => e.preventDefault()} />
 
+{#if !ui.mini}<WindowBar />{/if}
 {#if !library.ready}
   <div class="loading"><Icon name="logo" size={40} /></div>
 {:else if !library.musicDir}

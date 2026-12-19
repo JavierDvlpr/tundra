@@ -531,6 +531,10 @@ const es = {
   "albums.singles": "Sencillos",
   "kind.single": "Sencillo",
   "count.singles": (n: number) => `${n} ${n === 1 ? "sencillo" : "sencillos"}`,
+  "win.minimize": "Minimizar",
+  "win.maximize": "Maximizar",
+  "win.restore": "Restaurar",
+  "win.close": "Cerrar",
 };
 
 type Dict = { [K in keyof typeof es]: (typeof es)[K] extends (n: number) => string ? (n: number) => string : string };
@@ -1065,6 +1069,10 @@ const en: Dict = {
   "albums.singles": "Singles",
   "kind.single": "Single",
   "count.singles": (n: number) => `${n} ${n === 1 ? "single" : "singles"}`,
+  "win.minimize": "Minimize",
+  "win.maximize": "Maximize",
+  "win.restore": "Restore",
+  "win.close": "Close",
 };
 
 export type Lang = "es" | "en";

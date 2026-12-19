@@ -584,7 +584,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 18px 26px;
+    padding: calc(var(--winbar-h, 0px) + 6px) 26px 18px;
     transition: opacity 0.4s;
     z-index: 2;
   }

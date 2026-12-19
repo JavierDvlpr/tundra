@@ -29,6 +29,14 @@ body,
   height: 100%;
   margin: 0;
 }
+#app {
+  --winbar-h: 32px;
+  box-sizing: border-box;
+  padding-top: var(--winbar-h);
+}
+#app:has(> .mini, > .glassline) {
+  padding-top: 0;
+}
 
 body {
   background: var(--bg);
