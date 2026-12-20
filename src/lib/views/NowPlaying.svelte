@@ -399,7 +399,7 @@
           <span class="sheen"></span>
           <!-- Brazo del tocadiscos: baja al disco al sonar y se levanta en pausa; avanza hacia el centro con la canción. -->
           <svg class="arm" class:down={player.playing} viewBox="0 0 100 300" aria-hidden="true"
-            style:--deg={(6 + 12 * Math.min(1, player.time / Math.max(1, tr.duration))).toFixed(2) + "deg"}>
+            style:--p={(12 * Math.min(1, player.time / Math.max(1, tr.duration))).toFixed(2) + "deg"}>
             <defs>
               <linearGradient id="arm-metal" x1="0" x2="1">
                 <stop offset="0" stop-color="#8d939b" /><stop offset=".45" stop-color="#f1f3f5" /><stop offset="1" stop-color="#6c7178" />
@@ -695,13 +695,16 @@
     pointer-events: none;
     transform-origin: 70% 10%;
     transform: rotate(-14deg);
+    rotate: 0deg;
     filter: drop-shadow(14px 22px 10px rgba(0, 0, 0, 0.55));
-    transition: transform 0.9s cubic-bezier(0.45, 0, 0.2, 1), filter 0.9s;
+    transition: transform 0.9s cubic-bezier(0.45, 0, 0.2, 1), rotate 0.9s cubic-bezier(0.45, 0, 0.2, 1), filter 0.9s;
   }
   .arm.down {
-    transform: rotate(var(--deg));
+    /* drop onto the record; progress moves separately (rotate) so time updates don't restart the drop */
+    transform: rotate(6deg);
+    rotate: var(--p);
     filter: drop-shadow(4px 7px 4px rgba(0, 0, 0, 0.6));
-    transition: transform 1.1s cubic-bezier(0.45, 0, 0.2, 1), filter 1.1s;
+    transition: transform 0.9s cubic-bezier(0.45, 0, 0.2, 1), rotate 0.5s linear, filter 0.9s;
   }
   @keyframes spin {
     to {
