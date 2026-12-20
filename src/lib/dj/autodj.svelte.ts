@@ -8,6 +8,7 @@ import { mixer, Deck } from "./engine.svelte";
 import { onOutputClaimed } from "../audio/context";
 import { t } from "../i18n.svelte";
 import { learn } from "./learn";
+import { genreGroups } from "../genreIcons";
 import { MOODS, moods, plan, type Mood, type Pick } from "./planner";
 
 export { moods };
@@ -52,8 +53,26 @@ class AutoDj {
     localStorage.setItem("dj.midpoint", String(mid));
     localStorage.setItem("dj.bassAt", String(bass));
   }
+  /** all · liked · selection · a playlist id · genre:<key> · album:<key> · artist:<name> */
   source = $state("all");
+  /** Mix in songs from outside the source now and then, when they fit well. */
+  stray = $state(localStorage.getItem("dj.stray") === "1");
   private pool: Track[] = [];
+  private home: Set<number> | undefined;
+  setStray(v: boolean) {
+    this.stray = v;
+    localStorage.setItem("dj.stray", v ? "1" : "0");
+    if (this.on) {
+      this.applyStray();
+      this.replan(true);
+    }
+  }
+  private applyStray() {
+    this.home = this.source !== "all" && this.stray ? new Set(this.own.map((x) => x.id)) : undefined;
+    this.pool = this.home ? library.tracks : this.own;
+  }
+  /** The source's own songs. */
+  private own: Track[] = [];
   on = $state(false);
   phase = $state<"play" | "mix">("play");
   /** 0 = lo decide el ambiente. */
@@ -126,9 +145,14 @@ class AutoDj {
     this.vetoed.clear();
     this.history = [];
     this.queue = [];
+    const [kind, ...rest] = this.source.split(":");
+    const arg = rest.join(":");
     if (this.source === "all") this.pool = library.tracks;
     else if (this.source === "selection") this.pool = this.selection;
     else if (this.source === "liked") this.pool = library.tracks.filter((x) => likes.has(x.id));
+    else if (kind === "genre") this.pool = genreGroups(library.tracks, t("genres.none")).find((g) => g.key === arg)?.rows ?? [];
+    else if (kind === "album") this.pool = library.albumsByKey.get(arg)?.tracks ?? [];
+    else if (kind === "artist") this.pool = library.artistsByName.get(arg)?.tracks ?? [];
     else {
       try {
         const ids = new Set(await api.playlistTracks(Number(this.source)));
@@ -143,7 +167,8 @@ class AutoDj {
       }
     }
     if (!this.pool.length && this.source !== "all") return this.empty();
-    this.allowed = new Set(this.pool.map((x) => x.id));
+    this.own = this.pool;
+    this.allowed = new Set(this.own.map((x) => x.id));
     const { a, b } = mixer;
     const live = (this.live =
       a.playing !== b.playing ? (a.playing ? a : b) : !a.track && b.track ? b : mixer.crossfader > 0 && b.track ? b : a);
@@ -174,6 +199,7 @@ class AutoDj {
     idle.pause();
     this.played.add(live.track.id);
     this.history = [live.track];
+    this.applyStray();
     this.replan(true);
     this.timer = window.setInterval(() => this.tick(), 40);
     this.tick();
@@ -224,11 +250,11 @@ class AutoDj {
     const keep = fresh ? [] : this.queue.map((p) => p.track);
     const next = mixer.other(this.live);
     // La que ya está cargada en el otro deck se queda primera (si no la vetaste).
-    if (fresh && next.track && !this.played.has(next.track.id) && !this.vetoed.has(next.track.id) && (this.source === "all" || this.allowed.has(next.track.id)))
+    if (fresh && next.track && !this.played.has(next.track.id) && !this.vetoed.has(next.track.id) && (this.source === "all" || !!this.home || this.allowed.has(next.track.id)))
       keep.unshift(next.track);
     this.queue = plan(
       from,
-      { mood: this.mood, history: this.history, pool: this.candidates(), exclude: new Set([...this.played, ...this.vetoed, ...this.failed]), liked: new Set(likes.ids) },
+      { mood: this.mood, history: this.history, pool: this.candidates(), exclude: new Set([...this.played, ...this.vetoed, ...this.failed]), liked: new Set(likes.ids), home: this.home },
       5,
       keep,
     );

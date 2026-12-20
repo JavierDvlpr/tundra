@@ -115,3 +115,35 @@ export const genreHue = (name: string) => {
 };
 
 export const genreIcon = (name: string) => `/genres/${icon(name)}.webp`;
+
+export interface GenreGroup {
+  key: string;
+  name: string;
+  rows: import("./api").Track[];
+}
+
+/** A song's genres as written in its tags ("Salsa; Tropical" is two). */
+export const genreNames = (genre: string | null | undefined) =>
+  (genre || "").split(/[;|/>]/).map((v) => v.trim()).filter(Boolean);
+
+/** Songs grouped by genre. Spellings of the same genre are one group, shown with the most used spelling. */
+export function genreGroups(tracks: import("./api").Track[], none: string): GenreGroup[] {
+  const map = new Map<string, GenreGroup & { spell: Map<string, number> }>();
+  for (const row of tracks) {
+    const names = genreNames(row.genre);
+    const seen = new Set<string>();
+    for (const raw of names.length ? names : [none]) {
+      const name = /^regga?e?ton$/i.test(norm(raw)) ? "Reguetón" : raw[0].toUpperCase() + raw.slice(1);
+      const key = genreKey(name);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!map.has(key)) map.set(key, { key, name, rows: [], spell: new Map() });
+      const g = map.get(key)!;
+      g.rows.push(row);
+      g.spell.set(name, (g.spell.get(name) || 0) + 1);
+    }
+  }
+  return [...map.values()]
+    .map(({ spell, ...g }) => ({ ...g, name: [...spell].sort((a, b) => b[1] - a[1])[0][0] }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}

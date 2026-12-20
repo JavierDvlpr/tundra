@@ -88,12 +88,18 @@ export interface PlanContext {
   pool: Track[];
   exclude: Set<number>;
   liked: Set<number>;
+  /** When the set may leave its source: the source's songs. Others can still come in, with a penalty. */
+  home?: Set<number>;
 }
 
 function scoreOne(c: Track, prev: Track, ctx: PlanContext, step: number, chain: Track[]): Pick {
   const m = MOODS[ctx.mood];
   const reasons: string[] = [];
   let s = 0;
+  if (ctx.home && !ctx.home.has(c.id)) {
+    s -= 2.5;
+    reasons.push(l("fuera de la selección", "outside the selection"));
+  }
 
   const gap = tempoGap(prev.bpm, c.bpm);
   if (gap <= 4) {

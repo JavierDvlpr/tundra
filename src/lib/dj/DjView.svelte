@@ -20,6 +20,9 @@
   import { DEMO } from "../demo";
   import { autodj } from "./autodj.svelte";
   import AutoDjPanel from "./AutoDjPanel.svelte";
+  import { genreGroups } from "../genreIcons";
+  const genres = $derived(genreGroups(library.tracks, t("genres.none")).filter((g) => g.rows.length > 1));
+  const albums = $derived(library.albums.filter((a) => !a.single && a.tracks.length > 1).sort((a, b) => a.title.localeCompare(b.title)));
 
   // Desfase entre los golpes de A y B (−0.5…0.5 de golpe), como el medidor de fase de VirtualDJ.
   const phaseOf = (d: typeof mixer.a) => ((((d.position - d.grid) / (60 / (d.bpm || 120))) % 1) + 1) % 1;
@@ -101,10 +104,24 @@
         {#if autodj.selection.length}<option value="selection">{t("nav.genres")} · {autodj.selection.length}</option>{/if}
         <option value="all">{t("settings.library")}</option>
         <option value="liked">{t("nav.favorites")}</option>
-        {#each library.playlists as pl (pl.id)}
-          <option value={String(pl.id)}>{pl.name}</option>
-        {/each}
+        {#if library.playlists.length}<optgroup label={l("Playlists","Playlists")}>
+          {#each library.playlists as pl (pl.id)}<option value={String(pl.id)}>{pl.name}</option>{/each}
+        </optgroup>{/if}
+        <optgroup label={t("nav.genres")}>
+          {#each genres as g (g.key)}<option value={"genre:"+g.key}>{g.name} · {g.rows.length}</option>{/each}
+        </optgroup>
+        <optgroup label={t("nav.albums")}>
+          {#each albums as al (al.key)}<option value={"album:"+al.key}>{al.title} — {al.artist}</option>{/each}
+        </optgroup>
+        <optgroup label={t("nav.artists")}>
+          {#each library.artists.filter(a=>a.tracks.length>1) as ar (ar.name)}<option value={"artist:"+ar.name.toLowerCase()}>{ar.name} · {ar.tracks.length}</option>{/each}
+        </optgroup>
       </select>
+      {#if autodj.source!=="all"}
+        <label class="stray" title={l("Si está activo, de vez en cuando entra una canción de fuera que combine bien","When on, a song from outside that fits well can come in now and then")}>
+          <input type="checkbox" checked={autodj.stray} onchange={e=>autodj.setStray(e.currentTarget.checked)} /> {l("Permitir otras","Allow others")}
+        </label>
+      {/if}
       <button class="tool" class:on={autodj.on} onclick={() => autodj.toggle()} title={t("autodj.title")}>
         <Icon name="sparkle" size={15} /> Auto-DJ
       </button>
@@ -245,6 +262,18 @@
   .tools {
     display: flex;
     gap: 6px;
+  }
+  .source {
+    max-width: 220px;
+  }
+  .stray {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
   }
   .tool {
     display: flex;
