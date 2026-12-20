@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from "../i18n.svelte";
+  import { t, i18n } from "../i18n.svelte";
   import { api, fileUrl, type Lyrics } from "../api";
   import { player } from "../player.svelte";
   import { prefs } from "../prefs.svelte";
@@ -36,14 +36,11 @@
     return ()=>{alive=false};
   });
 
-  let offsetTimer = 0;
-  function nudge(d: number) {
-    session.offset = Math.round((offset + d) * 10) / 10;
-    const id = track?.id;
-    clearTimeout(offsetTimer);
-    const ms=Math.round(offset*1000);
-    if (id != null && !DEMO) offsetTimer = window.setTimeout(() => api.setLyricsOffset(id, ms).catch(() => {}), 400);
-  }
+  const secs=(v:number)=>Math.abs(v).toLocaleString(i18n.lang,{minimumFractionDigits:1,maximumFractionDigits:2});
+  const offsetText=$derived(
+    offset===0?l("Sin ajuste: la letra usa los tiempos del archivo","No adjustment: lyrics use the file's timing")
+    :offset>0?l(`La letra aparece ${secs(offset)} s más tarde`,`Lyrics show ${secs(offset)} s later`)
+    :l(`La letra aparece ${secs(offset)} s más temprano`,`Lyrics show ${secs(offset)} s earlier`));
 
   /** Texto de la letra sin tiempos, para editarla o sincronizarla. */
   function plainText(): string {
@@ -127,6 +124,13 @@
   }
 
   function onKey(e: KeyboardEvent) {
+    if (mode==="view" && session.syncing && !(e.target instanceof HTMLInputElement)) {
+      if (e.key==="[" || e.key==="]" || e.key==="{" || e.key==="}") {
+        e.preventDefault();e.stopImmediatePropagation();
+        session.nudge(e.key==="["||e.key==="{"?-.1:.1);return;
+      }
+      if (e.key==="Escape") { e.stopImmediatePropagation();if(session.stretching)session.cancelStretch();else session.syncing=false;return; }
+    }
     if (e.key==="Escape" && mode==="view") { e.stopImmediatePropagation();closeLyrics();return; }
     if (mode !== "tap") return;
     if (e.code === "Space" || e.key === "Enter" || e.key === "ArrowDown") {
@@ -159,6 +163,7 @@
       {#each modes as id}<option value={id}>{label(id)}</option>{/each}
       <option value="floating">{label("floating")}</option>
     </select>
+    {#if lines.length}<button class="icon-btn" class:on={session.syncing} title={l("Ajustar sincronización","Adjust sync")} onclick={()=>{panel=false;session.syncing=!session.syncing;session.cancelStretch()}}><Icon name="clock" size={18}/></button>{/if}
     <button class="icon-btn" title={l("Personalizar letras","Customize lyrics")} onclick={()=>panel=!panel}><Icon name="sliders" size={18}/></button>
   {/if}
   <button class="icon-btn" aria-label="Cerrar" onclick={()=>{panel=false;ui.lyrics=false}}>✕</button>
@@ -177,7 +182,7 @@
   {#each Object.entries(p.profiles) as [key,value]}<div><button onclick={()=>p.patch(value)}>{key}</button><button aria-label="Eliminar perfil" onclick={()=>p.drop(key)}>×</button></div>{/each}
   {#if track}
   <b>Sincronización · {sourceLabel||lyrics?.source||"Local"}</b>
-  {#if lines.length}<div><button onclick={()=>nudge(-.1)}>−</button>{offset.toFixed(1)} s<button onclick={()=>nudge(.1)}>+</button></div>{/if}
+  {#if lines.length}<button class="wide" onclick={()=>{panel=false;session.syncing=true}}><Icon name="clock" size={15}/> {l("Ajustar sincronización","Adjust sync")}{offset?` · ${offset>0?"+":"−"}${secs(offset)} s`:""}</button>{/if}
   <div><button onclick={()=>{panel=false;startEdit()}}>Editar</button><button onclick={()=>session.load(true)}>{t("lyrics.reload")}</button></div>
   {#if plainText()}<div><button onclick={()=>{panel=false;startTap()}}>Marcar líneas</button><button onclick={()=>{panel=false;startTap(undefined,true)}}>Marcar palabras</button></div>{/if}
   {/if}
@@ -234,6 +239,29 @@
       <p class="empty-msg">♪ {t("lyrics.instrumental")} ♪</p>
     {:else if lines.length || lyrics?.plain}
       <Stage {hue}/>
+      {#if session.syncing && lines.length}
+        <div class="syncbar" role="region" aria-label={l("Ajustar sincronización","Adjust sync")}>
+          {#if session.stretching}
+            <p class="state">{session.pin?l("2 de 2 · Ahora toca una línea cerca del final, justo cuando la oigas","2 of 2 · Now tap a line near the end, right as you hear it"):l("1 de 2 · Toca una línea del principio justo cuando la oigas","1 of 2 · Tap a line near the start right as you hear it")}</p>
+            <p class="hint">{l("Sirve cuando la letra empieza bien y al final se va atrasando (o adelantando). Tundra estira los tiempos de toda la letra.","For lyrics that start right but drift by the end. Tundra stretches the timing of the whole song.")}</p>
+            <div class="row">
+              {#if session.pin}<button onclick={()=>session.goNearEnd()}>{l("Saltar cerca del final","Jump near the end")}</button>{/if}
+              <button onclick={()=>session.cancelStretch()}>{t("playlist.cancel")}</button>
+            </div>
+          {:else}
+            <p class="state">{offsetText}</p>
+            <p class="hint">{l("Toca la línea que estás oyendo ahora mismo y se ajusta sola. O muévela a mano:","Tap the line you're hearing right now and it fixes itself. Or move it by hand:")}</p>
+            <div class="row">
+              <button title={l("La letra sale antes · tecla [ · Shift+clic: 0,5 s","Lyrics show earlier · key [ · Shift+click: 0.5 s")} onclick={e=>session.nudge(e.shiftKey?-.5:-.1)}>◀ {l("Antes","Earlier")}</button>
+              <button title={l("La letra sale después · tecla ] · Shift+clic: 0,5 s","Lyrics show later · key ] · Shift+click: 0.5 s")} onclick={e=>session.nudge(e.shiftKey?.5:.1)}>{l("Después","Later")} ▶</button>
+              <button disabled={!offset} onclick={()=>session.setOffset(0)}>{l("Volver a 0","Reset")}</button>
+              <span class="grow"></span>
+              <button title={l("Para letras que empiezan bien y se desfasan al final","For lyrics that drift by the end")} onclick={()=>session.startStretch()}>{l("¿Se va desfasando?","Drifting?")}</button>
+              <button class="done" onclick={()=>session.syncing=false}>{l("Listo","Done")}</button>
+            </div>
+          {/if}
+        </div>
+      {/if}
     {:else}
       <button class="empty-msg" onclick={startEdit}>{t("lyrics.pasteHelp")}</button>
     {/if}
@@ -254,6 +282,19 @@ aside button{padding:7px 10px;background:var(--hover);border-radius:9px;overflow
 aside input:not([type=checkbox]){min-width:0;flex:1}
 aside .preview{display:block;color:white;padding:16px 10px;border-radius:12px;font-weight:700;overflow:hidden}
 .empty-msg{margin:auto;padding:24px}
+.icon-btn.on{background:var(--hover);color:var(--accent)}
+aside .wide{display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600}
+.syncbar{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:min(680px,calc(100% - 32px));z-index:8;display:grid;gap:6px;padding:14px 18px;border-radius:16px;
+  background:rgba(12,14,18,.78);color:#fff;backdrop-filter:blur(14px);box-shadow:0 18px 50px #0006;animation:rise .25s ease-out}
+@keyframes rise{from{opacity:0;transform:translate(-50%,10px)}}
+.syncbar .state{margin:0;font-weight:700;font-size:15px}
+.syncbar .hint{margin:0;font-size:13px;opacity:.75;line-height:1.4}
+.syncbar .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;align-items:center}
+.syncbar .grow{flex:1}
+.syncbar button{padding:8px 13px;border-radius:10px;background:#ffffff1f;font-weight:600;font-size:13.5px}
+.syncbar button:hover:not(:disabled){background:#ffffff33}
+.syncbar button:disabled{opacity:.4}
+.syncbar .done{background:#fff;color:#111}
 .editor,.tap{padding:20px;min-height:0;overflow:auto}
   .pill {
     display: inline-flex;

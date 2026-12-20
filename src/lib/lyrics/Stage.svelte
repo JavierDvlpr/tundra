@@ -16,7 +16,8 @@
   const wait=$derived(Math.ceil((first?.time??0)-s.clock));
   let scroll:HTMLDivElement;
   let manual=0;
-  const jump=(time:number)=>{manual=0;player.seek(Math.max(0,time))};
+  // While syncing, tapping a line means "I hear this one now" instead of seeking to it.
+  const jump=(time:number)=>{manual=0;if(s.syncing)s.heardAt(time);else player.seek(Math.max(0,time))};
   $effect(()=>{
     const i=active;
     void mode;void cfg.font;
@@ -27,7 +28,7 @@
     });
   });
 </script>
-<div class="stage" class:split class:compact={mode==="compact"} class:dim={cfg.dim} style="--size:{cfg.font}px;--align:{cfg.align}">
+<div class="stage" class:syncing={s.syncing} class:split class:compact={mode==="compact"} class:dim={cfg.dim} style="--size:{cfg.font}px;--align:{cfg.align}">
   {#if mode==="canvas"||mode==="visual"}<Canvas {hue} particles={mode==="canvas"}/>{/if}
   {#if split}
     <aside>
@@ -86,6 +87,8 @@
   .dim .scroll button:not(.active){opacity:.43}
   .scroll button.active{font-weight:800}
   .scroll button:hover{opacity:1!important}
+  .syncing button{cursor:crosshair}
+  .syncing .scroll button:hover{background:linear-gradient(90deg,#fff1,transparent 70%);border-radius:10px}
   .compact .scroll button,.compact .plain{font-size:min(25px,var(--size));padding:7px 0}
   .cinema,.sing{width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;padding:4% 8%;overflow:auto;text-align:center}
   .cinema button,.sing button{font:750 var(--size)/1.25 var(--display-font);letter-spacing:-.025em;text-wrap:balance;max-width:100%;overflow-wrap:anywhere}
