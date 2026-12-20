@@ -626,7 +626,9 @@
     position: relative;
     height: 100%;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    /* cover + info as one centered group, so wide windows don't leave it hugging the left */
+    grid-template-columns: auto minmax(0, 560px);
+    justify-content: center;
     align-items: center;
     gap: clamp(28px, 5vw, 72px);
     padding: 70px clamp(32px, 7vw, 110px) 90px;
