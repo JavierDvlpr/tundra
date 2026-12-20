@@ -168,3 +168,5 @@ Issues and pull requests are welcome.
 ## License
 
 [MIT](LICENSE) © 2026 JavierDvlpr
+
+Genre icons: [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) by Microsoft, [MIT](public/genres/LICENSE).

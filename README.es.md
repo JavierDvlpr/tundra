@@ -142,3 +142,5 @@ Los issues y pull requests son bienvenidos.
 ## Licencia
 
 [MIT](LICENSE) © 2026 JavierDvlpr
+
+Íconos de géneros: [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) de Microsoft, [MIT](public/genres/LICENSE).

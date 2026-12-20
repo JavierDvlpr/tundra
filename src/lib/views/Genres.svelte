@@ -12,6 +12,7 @@
  import {autodj} from "../dj/autodj.svelte";
  import {DEMO} from "../demo";
  import {t} from "../i18n.svelte";
+ import {genreKey,genreHue,genreIcon} from "../genreIcons";
  import {norm,type Track} from "../api";
  import TrackList from "../TrackList.svelte";
  import Card from "../Card.svelte";
@@ -23,18 +24,21 @@
    catch(e){player.flash(String(e))}
  })()});
  const groups=$derived.by(()=>{
-   const map=new Map<string,{name:string;rows:Track[]}>();
+   // "Hip Hop" and "Hip-Hop" are one genre: group by a key without spaces or dashes, show the most used spelling
+   const map=new Map<string,{name:string;rows:Track[];spell:Map<string,number>}>();
+   const none=t("genres.none");
    for(const row of library.tracks){
      const names=(row.genre||"").split(/[;|/>]/).map(v=>v.trim()).filter(Boolean);
      const seen=new Set<string>();
-     for(const raw of names.length?names:["Sin género"]){
+     for(const raw of names.length?names:[none]){
        const name=/^regga?e?ton$/i.test(norm(raw))?"Reguetón":raw[0].toUpperCase()+raw.slice(1);
-       const k=norm(name);
+       const k=genreKey(name);
        if(seen.has(k))continue;seen.add(k);
-       if(!map.has(k))map.set(k,{name,rows:[]});
-       map.get(k)!.rows.push(row);
+       if(!map.has(k))map.set(k,{name,rows:[],spell:new Map()});
+       const g=map.get(k)!;g.rows.push(row);g.spell.set(name,(g.spell.get(name)||0)+1);
      }
    }
+   for(const g of map.values())g.name=[...g.spell].sort((a,b)=>b[1]-a[1])[0][0];
    return [...map.values()].sort((a,b)=>a.name.localeCompare(b.name))
  });
  const base=$derived(genre==="*"?library.tracks:groups.find(g=>g.name===genre)?.rows??[]);
@@ -73,13 +77,14 @@
 </script>
 <div class="view">
  {#if !genre}
- <div class="bar"><h1>{t("nav.genres")}</h1><button class="btn" onclick={()=>nav.go({name:"genres",genre:"*"})}>Explorar toda la música</button></div>
+ <div class="bar"><h1>{t("nav.genres")}</h1><button class="btn" onclick={()=>nav.go({name:"genres",genre:"*"})}>{t("genres.explore")}</button></div>
  <div class="tiles">
  {#each groups as g}
-   <button class="tile" style="--h:{[...g.name].reduce((v,x)=>(v*31+x.charCodeAt(0))%360,7)}" onclick={()=>nav.go({name:"genres",genre:g.name})}>
-    <strong>{g.name}</strong><span>{g.rows.length} canciones</span>
+   <button class="tile" style="--h:{genreHue(g.name)}" onclick={()=>nav.go({name:"genres",genre:g.name})}>
+    <img class="icon" src={genreIcon(g.name)} alt="" draggable="false" loading="lazy" />
+    <strong>{g.name}</strong><span>{t("count.songs",{n:g.rows.length})}</span>
    </button>
- {:else}<p>Agrega música a tu biblioteca para explorar géneros.</p>{/each}
+ {:else}<p>{t("genres.empty")}</p>{/each}
  </div>
  {:else}
  <button class="back" onclick={()=>nav.go({name:"genres"})}>‹ {t("nav.genres")}</button>
@@ -125,9 +130,17 @@
 <style>
  .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(214px,1fr));gap:17px}
  .small{grid-template-columns:repeat(auto-fill,minmax(148px,1fr))}
- .tile{isolation:isolate;position:relative;overflow:hidden;display:grid;text-align:left;align-content:end;gap:6px;padding:22px;min-height:148px;color:white;background:linear-gradient(38deg,hsl(var(--h) 58% 21%),hsl(calc(var(--h) + 36) 62% 52%));border-radius:18px;transition:transform .2s}
- .tile:hover{transform:translateY(-3px)}
- .tile:before{content:"";position:absolute;right:-18%;top:-48%;width:85%;aspect-ratio:1;background:repeating-radial-gradient(circle,transparent 0 8px,#fff4 9px 10px);border-radius:50%;z-index:-1}
+ .tile{isolation:isolate;position:relative;overflow:hidden;display:grid;text-align:left;align-content:end;gap:4px;padding:20px 22px;min-height:156px;color:white;
+  background:radial-gradient(circle at 82% 26%,hsl(var(--h) 95% 78% / .55),transparent 52%),linear-gradient(140deg,hsl(var(--h) 72% 54%),hsl(calc(var(--h) + 28) 66% 30%));
+  border-radius:18px;box-shadow:inset 0 1px 0 #fff3,0 10px 24px -14px hsl(var(--h) 70% 30%);transition:transform .25s,box-shadow .25s}
+ .tile:hover{transform:translateY(-4px);box-shadow:inset 0 1px 0 #fff3,0 18px 30px -14px hsl(var(--h) 70% 30%)}
+ /* 3D icon, tilted and bleeding off the top-right corner */
+ .icon{position:absolute;right:-6%;top:-10%;width:min(58%,124px);aspect-ratio:1;z-index:-1;pointer-events:none;user-select:none;
+  transform:rotate(14deg);filter:drop-shadow(0 12px 14px rgba(0,0,0,.35));transition:transform .35s cubic-bezier(.3,1.5,.5,1)}
+ .tile:hover .icon{transform:rotate(4deg) translateY(-6px) scale(1.08)}
+ .tile strong,.tile span{text-shadow:0 1px 8px rgba(0,0,0,.3)}
+ .tile span{font-size:13px;opacity:.9}
+ @media (prefers-reduced-motion:reduce){.icon,.tile{transition:none}}
  strong{font-size:23px;letter-spacing:-.03em;overflow-wrap:anywhere}
  .bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:16px 0}
  h1{margin-right:auto}p,.back{color:var(--text-2);margin:10px 0}

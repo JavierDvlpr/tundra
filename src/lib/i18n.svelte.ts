@@ -24,6 +24,9 @@ const es = {
   "status.error": "No se pudo leer la carpeta",
 
   "count.songs": (n: number) => `${n} ${n === 1 ? "canción" : "canciones"}`,
+  "genres.explore": "Explorar toda la música",
+  "genres.none": "Sin género",
+  "genres.empty": "Agrega música a tu biblioteca para explorar géneros.",
   "count.albums": (n: number) => `${n} ${n === 1 ? "álbum" : "álbumes"}`,
 
   "unknown.artist": "Artista desconocido",
@@ -562,6 +565,9 @@ const en: Dict = {
   "status.error": "Couldn't read the folder",
 
   "count.songs": (n: number) => `${n} ${n === 1 ? "song" : "songs"}`,
+  "genres.explore": "Explore all music",
+  "genres.none": "No genre",
+  "genres.empty": "Add music to your library to explore genres.",
   "count.albums": (n: number) => `${n} ${n === 1 ? "album" : "albums"}`,
 
   "unknown.artist": "Unknown Artist",
